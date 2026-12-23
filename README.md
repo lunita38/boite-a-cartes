@@ -1,0 +1,17 @@
+# Boîte à cartes
+
+Mes cartes Lovelace personnelles, regroupées dans un seul fichier pour HACS.
+
+## Installation
+1. HACS → menu ⋮ → **Dépôts personnalisés** → ce dépôt, type **Tableau de bord**.
+2. Télécharger « Boîte à cartes », puis « Réinitialiser le cache du frontend ».
+3. La ressource à déclarer est `/local/community/boite-a-cartes/boite-a-cartes.js` (type module).
+
+## Cartes
+`selecteur-etat-card`, `menu-tuiles-card`, `journal-changes-card`, `trace-automation-card`, `pastilles-alerte-card`.
+
+## Dernière version : 1.0.0
+Première version, voir le [CHANGELOG](CHANGELOG.md).
+
+## Modifier une carte
+Éditer le fichier dans `src/`, lancer `scripts/build.sh`, changer la version dans `package.json` et ajouter la section au CHANGELOG. À la fusion sur `main`, le tag et la release sont créés automatiquement.

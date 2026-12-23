@@ -1,0 +1,6 @@
+{
+  "name": "Boîte à cartes",
+  "filename": "boite-a-cartes.js",
+  "render_readme": true,
+  "homeassistant": "2024.8.0"
+}
