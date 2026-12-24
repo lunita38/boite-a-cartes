@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.0
+
+- `menu-tuiles-card` : nouveau style `accueil` (tuiles de l'accueil : icône, couleur d'accent, tuile allumée selon une condition `active_if`, 4 colonnes sur mobile et `columns_desktop` sur grand écran).
+- Nouvelle carte `tuiles-mesure-card` : tuiles de mesure ou d'entité (valeur, barre, pastille, lignes, dégradé, grisé si indisponible), réglables dans le formulaire.
+
 ## 1.1.0
 
 `menu-tuiles-card` : chaque tuile peut afficher une pastille et des lignes de texte calculées, réglables dans le formulaire (ha-form).
