@@ -1,6 +1,6 @@
 # Changelog
 
-## À venir
+## 1.0.1
 
 Nouvelle carte `cpap-synthese-card` (synthèse CPAP ResMed myAir) :
 
