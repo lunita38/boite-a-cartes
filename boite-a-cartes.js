@@ -1,5 +1,5 @@
-/* boite-a-cartes 1.0.1 — fichier généré par scripts/build.sh, ne pas modifier à la main */
-window.BOITE_A_CARTES_VERSION = "1.0.1";
+/* boite-a-cartes 1.0.2 — fichier généré par scripts/build.sh, ne pas modifier à la main */
+window.BOITE_A_CARTES_VERSION = "1.0.2";
 
 /* ===== cpap-synthese-card.js ===== */
 (() => {
@@ -12,7 +12,7 @@ window.BOITE_A_CARTES_VERSION = "1.0.1";
  */
 const CPAP_MAX = { usage: 70, leak: 20, onoff: 5, ahi: 5 };
 const CPAP_DEFAUTS = {
-  title: 'AirSense 11', seuil_pause: 15, cible_h: 6,
+  title: 'AirSense 11', seuil_pause: 15, cible_h: 6, nb_nuits: 30, plie_historique: true,
   plie_detail: true, plie_chambre: true, plie_fraicheur: true, graphique: true,
 };
 const CPAP_PRE = ['ahi', 'ahi_score', 'compliance_30_days', 'highest_temperature', 'humidity', 'last_upload', 'leak_score',
@@ -34,7 +34,7 @@ class CpapSyntheseCard extends HTMLElement {
   setConfig(config) {
     if (!config || !config.entity) throw new Error('Choisis le capteur AHI de la CPAP (entity).');
     this._c = Object.assign({}, CPAP_DEFAUTS, config);
-    this._open = this._open || { detail: !this._c.plie_detail, chambre: !this._c.plie_chambre, fraicheur: !this._c.plie_fraicheur };
+    this._open = this._open || { historique: !this._c.plie_historique, detail: !this._c.plie_detail, chambre: !this._c.plie_chambre, fraicheur: !this._c.plie_fraicheur };
     this._data = null; this._cle = null;
     if (!this.shadowRoot) this.attachShadow({ mode: 'open' });
     if (this._hass) this._maj();
@@ -53,28 +53,21 @@ class CpapSyntheseCard extends HTMLElement {
 
   async _charge() {
     const h = this._hass, c = this._c;
-    const fin = new Date(), debut = new Date(fin.getTime() - 9 * 864e5);
-    const cle = `${(this._s('night') || {}).state}|${(this._s('sleep_end') || {}).state}`;
+    const cle = `${(this._s('night') || {}).state}|${(this._s('sleep_end') || {}).state}|${(this._s('usage') || {}).state}`;
     if (cle === this._cle && this._data) return;
     this._cle = cle;
     const d = { nuits: [], pauses: [], ecran: false };
     try {
-      const ids = [this._id('usage'), this._id('sleep_score')];
-      const r = await h.callWS({ type: 'history/history_during_period', start_time: debut.toISOString(), end_time: fin.toISOString(), entity_ids: ids, minimal_response: true, no_attributes: true });
-      const par = (id) => {
-        const m = {};
-        (r[id] || []).forEach((x) => {
-          const t = new Date((x.lu ? x.lu * 1000 : x.last_updated ? Date.parse(x.last_updated) : 0));
-          const v = parseFloat(x.s != null ? x.s : x.state);
-          if (!isNaN(v)) m[t.toLocaleDateString('fr-CA')] = v;
+      // commande de l'intégration : toutes les nuits qu'elle a gardées (pas seulement celles du recorder)
+      const r = await h.callWS({ type: 'resmed_myair_sleep/nights', entity_id: c.entity });
+      d.nuits = (r.nights || []).slice(-c.nb_nuits).map((n) => {
+        const j = new Date(n.date + 'T12:00:00');
+        return Object.assign({}, n, {
+          jour: j.toLocaleDateString('fr-FR', { weekday: 'short' }).replace('.', ''),
+          date: j.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }),
+          usage: n.usage_minutes == null ? null : n.usage_minutes / 60, auj: n.date === (this._s('night') || {}).state,
         });
-        return m;
-      };
-      const u = par(ids[0]), sc = par(ids[1]);
-      for (let i = 6; i >= 0; i--) {
-        const j = new Date(fin.getTime() - i * 864e5), k = j.toLocaleDateString('fr-CA');
-        d.nuits.push({ jour: j.toLocaleDateString('fr-FR', { weekday: 'short' }).replace('.', ''), usage: u[k], score: sc[k], auj: i === 0 });
-      }
+      });
     } catch (e) { d.erreurHisto = true; }
     // pauses : écran allumé pendant la nuit
     const ss = this._s('sleep_start'), se = this._s('sleep_end');
@@ -144,7 +137,7 @@ class CpapSyntheseCard extends HTMLElement {
     const tuiles = `<div class="grille">
       ${tuile('#43a047,#2e7d32', 'Utilisation', cpapHM(usage), d.pauses.length ? 'sans la pause' : 'cette nuit', '⏱', 'usage')}
       ${tuile('#1e88e5,#1565c0', 'IAH', cpapDec(val('ahi')), 'événements/h', '🫁', 'ahi')}
-      ${tuile('#8e24aa,#6a1b9a', 'Fuites masque', cpapDec(val('mask_leak')), `score ${val('leak_score') ?? '–'}/${CPAP_MAX.leak}`, '💨', 'mask_leak')}
+      ${tuile('#8e24aa,#6a1b9a', 'Fuites masque', cpapDec(val('mask_leak')), `L/min · score ${val('leak_score') ?? '–'}/${CPAP_MAX.leak}`, '💨', 'mask_leak')}
       ${tuile('#fb8c00,#ef6c00', 'Observance 30 j', val('compliance_30_days') == null ? '–' : `${Math.round(val('compliance_30_days'))} %`, on == null ? '' : `pose/retrait ×${Math.round(on)}`, '📅', 'compliance_30_days')}
     </div>`;
     // graphique
@@ -152,10 +145,21 @@ class CpapSyntheseCard extends HTMLElement {
     if (c.graphique) {
       const mx = Math.max(c.cible_h * 1.5, ...d.nuits.map((n) => n.usage || 0));
       const bars = d.nuits.map((n) => `<div class="b${n.usage == null ? ' vide' : ''}" style="height:${n.usage == null ? 0 : n.usage / mx * 100}%;background:${n.usage != null && n.usage < c.cible_h ? 'var(--cp-a)' : 'var(--cp-g)'};${n.auj ? 'outline:2px solid var(--cp-bl)' : ''}"></div>`).join('');
-      graph = `<div class="c"><h2>Durée par nuit (h) <span class="sm">cible ${c.cible_h} h</span></h2>
+      graph = `<div class="c"><h2>${d.nuits.length || c.nb_nuits} dernières nuits (h) <span class="sm">cible ${c.cible_h} h</span></h2>
         <div class="sup"><div class="cible" style="bottom:${c.cible_h / mx * 100}%"></div>${bars}</div>
-        <div class="lab">${d.nuits.map((n) => `<span>${n.jour}</span>`).join('')}</div></div>`;
+        <div class="lab">${d.erreurHisto ? "<span>Historique indisponible (commande resmed_myair_sleep/nights)</span>" : d.nuits.length > 9 ? `<span style="text-align:left">${d.nuits[0].date}</span><span style="text-align:right">${d.nuits[d.nuits.length - 1].date}</span>` : d.nuits.map((n) => `<span>${d.nuits.length > 9 ? '' : n.jour}</span>`).join('')}</div></div>`;
     }
+    // historique des nuits (tableau)
+    const jolie = (v, dec) => (v == null ? '–' : cpapDec(v, dec));
+    const dt = (x) => (x ? cpapHeure(new Date(x)) : '–');
+    const lignes = d.nuits.slice().reverse().map((n) => {
+      const ouv = this._nuit === n.date;
+      const det = ouv ? `<tr class="det"><td colspan="6"><div>🕐 ${dt(n.start)} → ${dt(n.end)}${n.start ? '' : ' (heures non gardées)'}</div>
+        <div>Scores : utilisation ${n.usage_score ?? '–'}/70 · fuites ${n.leak_score ?? '–'}/20 · pose ${n.mask_score ?? '–'}/5 · IAH ${n.ahi_score ?? '–'}/5</div>
+        ${n.temperature != null ? `<div>🌡️ ${cpapDec(n.temperature)} °C (${cpapDec(n.temperature_min)} – ${cpapDec(n.temperature_max)}) · 💧 ${cpapDec(n.humidity, 0)} % (${cpapDec(n.humidity_min, 0)} – ${cpapDec(n.humidity_max, 0)})</div>` : ''}</td></tr>` : '';
+      return `<tr class="nuit" data-nuit="${n.date}"><td>${n.jour} ${n.date}</td><td>${cpapHM(n.usage)}</td><td><b style="color:${n.score == null ? 'inherit' : n.score >= 80 ? 'var(--cp-g)' : 'var(--cp-a)'}">${n.score ?? '–'}</b></td><td>${cpapDec(n.ahi)}</td><td>${cpapDec(n.leak)}</td><td>${n.mask_pairs == null ? '–' : '×' + n.mask_pairs}</td></tr>${det}`;
+    }).join('');
+    const histo = `<table class="tab"><tr><th>Nuit</th><th>Durée</th><th>Score</th><th>IAH</th><th>Fuites</th><th>Pose</th></tr>${lignes}</table><div class="sm">Date du soir. Fuites en L/min. Touche une nuit pour son détail.</div>`;
     // détail
     const sc = [['Utilisation', 'usage_score', CPAP_MAX.usage], ['Étanchéité masque', 'leak_score', CPAP_MAX.leak], ['Pose/retrait', 'mask_score', CPAP_MAX.onoff], ['Événements (IAH)', 'ahi_score', CPAP_MAX.ahi]];
     const barres = sc.map(([n, e, m]) => { const v = val(e); return `<div class="ligne"><span>${n}</span><span>${v ?? '–'}/${m}</span></div><div class="bar${v == null ? ' hach' : ''}"><i style="width:${(v || 0) / m * 100}%;background:${v != null && v < m * .85 ? 'var(--cp-a)' : 'var(--cp-g)'}"></i></div>`; }).join('');
@@ -173,10 +177,12 @@ class CpapSyntheseCard extends HTMLElement {
     sr.innerHTML = `<style>${CPAP_CSS}</style><ha-card class="${ok ? '' : 'off'}">
       <div class="hd"><span>😴 ${c.title}</span><span>${score ?? '–'} / 100</span></div>
       ${frise}${tuiles}${graph}
+      ${this._bloc('historique', '🗓️ Historique des nuits', `${d.nuits.length} nuits`, histo)}
       ${this._bloc('detail', '📊 Détail du score', somme, barres)}
       ${this._bloc('chambre', '🛏️ Chambre', `${cpapDec(val('temperature'))} °C · ${cpapDec(val('humidity'), 0)} %`, chambre)}
       ${this._bloc('fraicheur', '🔄 Fraîcheur du capteur', dUp ? `Envoi ${cpapHeure(dUp)}` : '–', fraich)}
     </ha-card>`;
+    sr.querySelectorAll('.nuit').forEach((el) => el.addEventListener('click', () => { this._nuit = this._nuit === el.dataset.nuit ? null : el.dataset.nuit; this._rendu(); }));
     sr.querySelectorAll('[data-fold]').forEach((el) => el.addEventListener('click', () => { const k = el.dataset.fold; this._open[k] = !this._open[k]; this._rendu(); }));
     const b = sr.querySelector('[data-act=maj]');
     if (b) b.addEventListener('click', () => { h.callService('homeassistant', 'update_entity', { entity_id: this._id('usage') }); b.textContent = '↻ Demandé'; this._cle = null; setTimeout(() => this._maj(), 4000); });
@@ -208,6 +214,8 @@ h2{margin:0 0 8px;font-size:13px;letter-spacing:.3px;text-transform:uppercase;co
 .ligne{display:flex;justify-content:space-between;gap:8px;font-weight:700;font-size:13px;margin-top:6px}
 .ligne span:last-child{color:var(--secondary-text-color);text-align:right}
 .bar{height:8px;border-radius:4px;background:var(--divider-color);overflow:hidden;margin:4px 0 6px}.bar i{display:block;height:100%;border-radius:4px}
+.tab{width:100%;border-collapse:collapse;font-size:12px}.tab th{text-align:left;color:var(--secondary-text-color);font-weight:700;padding:3px 2px}.tab td{padding:4px 2px;border-top:1px solid var(--divider-color)}
+.nuit{cursor:pointer}.det td{font-size:11px;color:var(--secondary-text-color);padding:2px 2px 6px}
 .btn{margin-top:10px;width:100%;border:1px solid var(--divider-color);background:transparent;color:var(--primary-text-color);border-radius:10px;padding:8px;font-weight:700;cursor:pointer}
 `;
 customElements.define('cpap-synthese-card', CpapSyntheseCard);
@@ -219,7 +227,7 @@ class CpapSyntheseCardEditor extends HTMLElement {
     if (!this._hass || !this._c) return;
     if (!this._f) {
       this._f = document.createElement('ha-form');
-      const L = { entity: 'Capteur AHI de la CPAP (les autres sont retrouvés tout seuls)', ecran: "Écran du téléphone (capteur « interactif », facultatif : place les pauses sur la frise)", title: 'Titre', seuil_pause: 'Pause = écran allumé au moins (minutes)', cible_h: 'Cible de durée par nuit (heures)', graphique: 'Afficher le graphique des 7 nuits', plie_detail: 'Détail du score replié', plie_chambre: 'Chambre repliée', plie_fraicheur: 'Fraîcheur du capteur repliée' };
+      const L = { entity: 'Capteur AHI de la CPAP (les autres sont retrouvés tout seuls)', ecran: "Écran du téléphone (capteur « interactif », facultatif : place les pauses sur la frise)", title: 'Titre', seuil_pause: 'Pause = écran allumé au moins (minutes)', cible_h: 'Cible de durée par nuit (heures)', graphique: 'Afficher le graphique des nuits', nb_nuits: "Nombre de nuits d'historique", plie_historique: 'Historique des nuits replié', plie_detail: 'Détail du score replié', plie_chambre: 'Chambre repliée', plie_fraicheur: 'Fraîcheur du capteur repliée' };
       this._f.computeLabel = (s) => L[s.name] || s.name;
       this._f.schema = [
         { name: 'entity', selector: { entity: { domain: 'sensor' } } },
@@ -227,9 +235,11 @@ class CpapSyntheseCardEditor extends HTMLElement {
         { name: 'title', selector: { text: {} } },
         { type: 'grid', name: '', schema: [
           { name: 'seuil_pause', selector: { number: { min: 5, max: 120, step: 5, mode: 'box', unit_of_measurement: 'min' } } },
+          { name: 'nb_nuits', selector: { number: { min: 3, max: 365, step: 1, mode: 'box' } } },
           { name: 'cible_h', selector: { number: { min: 3, max: 10, step: 0.5, mode: 'box', unit_of_measurement: 'h' } } },
         ] },
         { name: 'graphique', selector: { boolean: {} } },
+        { name: 'plie_historique', selector: { boolean: {} } },
         { name: 'plie_detail', selector: { boolean: {} } },
         { name: 'plie_chambre', selector: { boolean: {} } },
         { name: 'plie_fraicheur', selector: { boolean: {} } },
@@ -248,7 +258,7 @@ class CpapSyntheseCardEditor extends HTMLElement {
 }
 customElements.define('cpap-synthese-card-editor', CpapSyntheseCardEditor);
 window.customCards = window.customCards || [];
-window.customCards.push({ type: 'cpap-synthese-card', name: 'Synthèse CPAP', description: 'Nuit, score, frise avec pauses (écran du téléphone), tendance 7 nuits', preview: false });
+window.customCards.push({ type: 'cpap-synthese-card', name: 'Synthèse CPAP', description: 'Nuit, score, frise avec pauses (écran du téléphone), historique des nuits', preview: false });
 
 })();
 

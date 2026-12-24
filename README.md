@@ -10,8 +10,8 @@ Mes cartes Lovelace personnelles, regroupées dans un seul fichier pour HACS.
 ## Cartes
 `selecteur-etat-card`, `menu-tuiles-card`, `journal-changes-card`, `trace-automation-card`, `pastilles-alerte-card`, `cpap-synthese-card`.
 
-## Dernière version : 1.0.1
-Ajout de cpap-synthese-card, voir le [CHANGELOG](CHANGELOG.md).
+## Dernière version : 1.0.2
+Historique complet des nuits dans cpap-synthese-card, voir le [CHANGELOG](CHANGELOG.md).
 
 ## Modifier une carte
 Éditer le fichier dans `src/`, lancer `scripts/build.sh`, changer la version dans `package.json` et ajouter la section au CHANGELOG. À la fusion sur `main`, le tag et la release sont créés automatiquement.

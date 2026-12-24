@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.2
+
+`cpap-synthese-card` :
+
+- Historique des nuits lu avec la commande de l'intégration (`resmed_myair_sleep/nights`) : toutes les nuits gardées par l'intégration, 30 par défaut, réglable jusqu'à 365.
+- Graphique des nuits et tableau repliable : durée, score, IAH, fuites (L/min), poses du masque ; au toucher d'une nuit : heures, sous-scores, température et humidité.
+
 ## 1.0.1
 
 Nouvelle carte `cpap-synthese-card` (synthèse CPAP ResMed myAir) :
