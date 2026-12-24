@@ -17,6 +17,7 @@ class MenuTuilesCard extends HTMLElement {
   }
   setConfig(c) {
     if (!c) throw new Error('Configuration manquante');
+    this._raw = c;
     this._c = Object.assign({ title: 'Menu', icon: '🧰', subtitle: '', banner_color: '#546e7a', columns: 2, tile_height: 96, categories: [] }, c);
     if (!Array.isArray(this._c.categories)) this._c.categories = [];
     if (!this._root) {
@@ -40,7 +41,7 @@ class MenuTuilesCard extends HTMLElement {
     const h = this._hass;
     if (!h) return '';
     const o = [];
-    (this._c ? this._c.categories : []).forEach(c => (c.tools || []).forEach(t => { const i = this._info(t); o.push(i.badge + '~' + i.bbg + '~' + [].concat(i.line).join('~')); }));
+    (this._c ? this._c.categories : []).forEach(c => (c.tools || []).forEach(t => { const i = this._info(t); o.push(i.badge + '~' + i.bbg + '~' + [].concat(i.line).join('~') + (this._c.style === 'accueil' ? '~' + this._acc(t).active + this._acc(t).state : this._c.style === 'mesure' ? '~' + this._val(t) + '~' + this._tpl(t.bar || '') + this._bad(t) : '')); }));
     return o.join('|') + (this._mobile() ? 'm' : 'd');
   }
   /* Moteur de texte : jetons {…} puis conditions [A = B] en début de ligne.
@@ -104,21 +105,23 @@ class MenuTuilesCard extends HTMLElement {
       return l.length && l[0][1] < 100 ? l[0][0] + ' ' + l[0][1] + '/100' : f;
     }
     const segs = body.split('.'), id = segs.slice(0, 2).join('.'), attr = segs.slice(2).join('.'), s = h.states[id];
-    let v = !s ? 'undefined' : attr ? (s.attributes || {})[attr] : s.state;
+    let v = !s ? 'undefined' : (attr === 'last_updated' || attr === 'last_changed') ? s[attr] : attr ? (s.attributes || {})[attr] : s.state;
     if (v === undefined || v === null) v = 'undefined';
     if (f.indexOf('=') >= 0) return this._fmtMap(v, f);
     if (v === 'unknown' || v === 'unavailable' || v === 'undefined') return '—';
     return this._fmtVal(v, f, s);
   }
-  _tpl(x) { return String(x == null ? '' : x).replace(/\{([^{}]+)\}/g, (m, k) => this._tplv(k)); }
+  _tpl(x) { if (!this._hass) return ''; return String(x == null ? '' : x).replace(/\{([^{}]+)\}/g, (m, k) => this._tplv(k)); }
   _cond(line) {
     const m = /^\s*\[([^\]]*)\]([\s\S]*)$/.exec(line);
     if (!m) return { ok: true, text: this._tpl(line) };
-    const c = this._tpl(m[1]), t = /^(.*?)(!=|<=|>=|=|<|>)(.*)$/.exec(c);
+    const c = this._tpl(m[1]), t = /^(.*?)(!~|~|!=|<=|>=|=|<|>)(.*)$/.exec(c);
     if (!t) return { ok: false, text: '' };
     const A = t[1].trim(), B = t[3].trim(), a = Number(A.replace(',', '.')), b = Number(B.replace(',', '.')), num = A !== '' && B !== '' && !isNaN(a) && !isNaN(b);
     let ok;
     switch (t[2]) {
+      case '~': try { ok = new RegExp(B, 'i').test(A); } catch (x) { ok = false; } break;
+      case '!~': try { ok = !new RegExp(B, 'i').test(A); } catch (x) { ok = false; } break;
       case '=': ok = num ? a === b : A === B; break;
       case '!=': ok = num ? a !== b : A !== B; break;
       case '<': ok = num && a < b; break;
@@ -148,6 +151,7 @@ class MenuTuilesCard extends HTMLElement {
     const g = MT_GRAD[k];
     if (g) return `linear-gradient(135deg, ${g[0]}, ${g[1]})`;
     if (/^#[0-9a-f]{6}$/i.test(k || '')) return `linear-gradient(135deg, ${k}, ${k})`;
+    if (/(hsl|rgb|#)/i.test(k || '') && /,/.test(k)) return `linear-gradient(135deg, ${k})`;
     return `linear-gradient(135deg, ${MT_GRAD.bleu[0]}, ${MT_GRAD.bleu[1]})`;
   }
   _visible(t) {
@@ -188,18 +192,52 @@ class MenuTuilesCard extends HTMLElement {
     const i = this._info(t), H = this._c.tile_height;
     return `<div data-p="${this._esc(t.path || '')}" data-e="${this._esc(t.entity || '')}" data-a="${this._esc(t.start_addon || '')}" style="cursor:pointer;position:relative;overflow:hidden;box-sizing:border-box;min-height:${H}px;border-radius:14px;color:#fff;background:${grad};box-shadow:0 2px 6px rgba(0,0,0,.28);font-family:Arial,Helvetica,sans-serif;-webkit-tap-highlight-color:transparent;user-select:none"><div style="position:relative;height:100%;min-height:${H}px;box-sizing:border-box;padding:10px;display:flex;flex-direction:column;justify-content:space-between"><span style="position:absolute;right:-6px;bottom:-12px;font-size:62px;line-height:1;opacity:.13">${this._glyph(t, 'wm')}</span><div style="display:flex;align-items:flex-start;justify-content:space-between;gap:4px;position:relative">${this._glyph(t, 'main')}${i.badge ? `<span style="background:${i.bbg || 'rgba(255,255,255,.26)'};border-radius:10px;padding:1px 7px;font-weight:700;font-size:11px;white-space:nowrap">${this._esc(i.badge)}</span>` : ''}</div><div style="position:relative"><div style="font-weight:700;font-size:14px;line-height:1.2;margin-top:6px;overflow-wrap:anywhere">${this._esc(t.name || t.path || 'Outil')}</div>${(Array.isArray(i.line) ? i.line : [i.line]).filter(Boolean).map(l => `<div style="font-size:11.5px;opacity:.95;margin-top:2px;line-height:1.3;overflow-wrap:anywhere">${this._esc(l)}</div>`).join('')}</div></div></div>`;
   }
+  _val(t) {
+    for (const l of this._lines(t.value)) { const r = this._cond(l); if (r.ok && r.text.trim()) return r.text; }
+    return '';
+  }
+  _bad(t) { const e = t.entity && this._hass ? this._hass.states[t.entity] : null; return !e || e.state === 'unavailable' || e.state === 'unknown'; }
+  _tileMesure(t) {
+    const i = this._tplInfo(t), H = this._raw.tile_height || 140;
+    const grad = this._bad(t) && t.entity ? 'linear-gradient(135deg, hsl(220,12%,48%), hsl(220,14%,34%))' : this._grad(t.gradient || t.color);
+    const bar = t.bar ? Math.max(0, Math.min(100, Number(String(this._tpl(t.bar)).replace(',', '.')) || 0)) : null;
+    const ic = t.icon || '';
+    const ico = ic.indexOf(':') > 0 ? `<ha-icon icon="${this._esc(ic)}" style="--mdc-icon-size:18px"></ha-icon>` : this._esc(ic);
+    return `<div data-p="${this._esc(t.path || '')}" style="cursor:pointer;box-sizing:border-box;min-height:${H}px;border-radius:14px;padding:12px 4px;background:${grad};color:#fff;font-family:Arial,Helvetica,sans-serif;-webkit-tap-highlight-color:transparent;user-select:none"><div style="text-align:left;padding:2px 10px"><div style="display:flex;justify-content:space-between;align-items:center;gap:6px"><span style="font-weight:800;font-size:15px">${ico} ${this._esc(t.name || '')}</span>${i.badge ? `<span style="font-size:11px;font-weight:700;background:${i.bbg || 'rgba(255,255,255,.22)'};border-radius:10px;padding:2px 8px">${this._esc(i.badge)}</span>` : ''}</div><div style="font-size:32px;font-weight:800;line-height:1.15;margin-top:2px">${this._esc(this._val(t))}</div>${bar === null ? '' : `<div style="height:6px;border-radius:3px;background:rgba(255,255,255,.3);margin:4px 0 6px"><div style="height:100%;width:${bar}%;border-radius:3px;background:#fff"></div></div>`}${i.line.map((l, k) => `<div style="font-size:12px;opacity:${k ? .85 : .95}">${this._esc(l)}</div>`).join('')}</div></div>`;
+  }
+  _acc(t) {
+    const h = this._hass, s = t.entity && h ? h.states[t.entity] : null;
+    let active = false;
+    if (t.active_if && h) active = this._cond('[' + String(t.active_if).replace(/^\s*\[|\]\s*$/g, '') + '] x').ok;
+    let state = '';
+    if (s && t.show_state !== false) { try { state = h.formatEntityState(s); } catch (x) { state = s.state; } }
+    if (t.state_text && h) state = this._tpl(t.state_text);
+    return { active, state };
+  }
+  _tileAccueil(t) {
+    const a = this._acc(t), ac = /^(#|rgb|hsl|var\()/.test(t.accent || '') ? t.accent : '#3FA0F2', H = this._raw.tile_height || 116;
+    const on = a.active;
+    const bg = on ? ac : `color-mix(in srgb, ${ac} 18%, var(--card-background-color))`;
+    const bd = on ? `1.5px solid color-mix(in srgb, ${ac} 70%, #000000)` : `1.5px solid color-mix(in srgb, ${ac} 32%, transparent)`;
+    const sh = on ? `0 0 0 1px ${ac}, 0 6px 18px color-mix(in srgb, ${ac} 42%, transparent)` : 'none';
+    const ic = t.icon || 'mdi:help-circle-outline';
+    const icc = on ? '#ffffff' : `color-mix(in srgb, ${ac} 80%, var(--primary-text-color))`;
+    const glyph = ic.indexOf(':') > 0 ? `<ha-icon icon="${this._esc(ic)}" style="--mdc-icon-size:26px;width:26px;color:${icc}"></ha-icon>` : `<span style="font-size:24px;line-height:1">${this._esc(ic)}</span>`;
+    return `<div data-p="${this._esc(t.path || '')}" style="cursor:pointer;display:grid;grid-template-rows:44px 30px 14px;row-gap:4px;justify-items:center;align-content:center;padding:10px 4px 8px;border-radius:20px;height:${H}px;box-sizing:border-box;overflow:hidden;background:${bg};border:${bd};box-shadow:${sh};-webkit-tap-highlight-color:transparent;user-select:none"><div style="width:44px;height:44px;border-radius:15px;display:flex;align-items:center;justify-content:center;background:${on ? `color-mix(in srgb, ${ac} 70%, #000000)` : `color-mix(in srgb, ${ac} 30%, transparent)`}">${glyph}</div><div style="font-size:12.5px;font-weight:600;line-height:1.15;color:${on ? '#14171c' : 'var(--primary-text-color)'};text-align:center;overflow-wrap:anywhere;padding:0 2px;display:flex;align-items:center;justify-content:center;max-height:30px;overflow:hidden">${this._esc(t.name || '')}</div><div style="font-size:11px;font-weight:${on ? 700 : 500};text-align:center;color:${on ? '#14171c' : 'var(--secondary-text-color)'};line-height:14px;height:14px;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${this._esc(a.state)}</div></div>`;
+  }
   _render() {
     if (!this._root || !this._c) return;
     const c = this._c;
-    const n = Math.max(1, Math.min(4, Number(c.columns) || 2));
-    let html = `<div style="border-radius:14px;background:${this._esc(c.banner_color || '#546e7a')};color:#fff;font-family:Arial,Helvetica,sans-serif;padding:12px 16px"><div style="font-size:20px;font-weight:700;letter-spacing:.3px">${this._esc(c.icon)} ${this._esc(c.title)}</div>${c.subtitle ? `<div style="font-size:12px;opacity:.92;margin-top:2px">${this._esc(c.subtitle)}</div>` : ''}</div>`;
+    const accueil = c.style === 'accueil';
+    const n = Math.max(1, Math.min(8, Number((!this._mobile() && c.columns_desktop) || c.columns) || 2));
+    let html = (c.show_banner === false || ((accueil || c.style === 'mesure') && c.show_banner !== true)) ? '' : `<div style="border-radius:14px;background:${this._esc(c.banner_color || '#546e7a')};color:#fff;font-family:Arial,Helvetica,sans-serif;padding:12px 16px"><div style="font-size:20px;font-weight:700;letter-spacing:.3px">${this._esc(c.icon)} ${this._esc(c.title)}</div>${c.subtitle ? `<div style="font-size:12px;opacity:.92;margin-top:2px">${this._esc(c.subtitle)}</div>` : ''}</div>`;
     if (!c.categories.length) html += '<div style="padding:16px;color:var(--secondary-text-color)">Ajoutez une catégorie dans la configuration de la carte.</div>';
     c.categories.forEach((cat, ci) => {
       const tools = (cat.tools || []).filter(t => this._visible(t));
       const grad = this._grad(cat.color), g = MT_GRAD[cat.color];
       const dot = g ? g[0] : '#546e7a';
       if (cat.name || cat.icon) html += `<div style="display:flex;align-items:center;gap:8px;margin:16px 4px 8px;color:var(--primary-text-color)"><span style="font-size:18px;line-height:1">${this._esc(cat.icon || '')}</span><span style="font-size:15px;font-weight:700;flex:1;min-width:0">${this._esc(cat.name || '')}</span><span style="background:${dot};color:#fff;border-radius:10px;padding:0 8px;font-size:11px;font-weight:700">${tools.length}</span></div>`;
-      html += `<div style="display:grid;grid-template-columns:repeat(${n}, minmax(0, 1fr));gap:8px;${cat.name || cat.icon ? '' : 'margin-top:8px'}">${tools.map((t, ti) => this._tile(t, t.color ? this._grad(t.color) : grad, ci, ti)).join('')}</div>`;
+      html += `<div style="display:grid;grid-template-columns:repeat(${n}, minmax(0, 1fr));gap:8px;${cat.name || cat.icon || !html ? '' : 'margin-top:8px'}">${tools.map((t, ti) => c.style === 'mesure' ? this._tileMesure(t) : accueil ? this._tileAccueil(t) : this._tile(t, t.color ? this._grad(t.color) : grad, ci, ti)).join('')}</div>`;
     });
     this._root.innerHTML = html;
   }
@@ -210,8 +248,9 @@ class MenuTuilesCard extends HTMLElement {
     clearTimeout(this._tm);
     if (!el) return;
     this._tm = setTimeout(() => {
-      this._held = true;
       const a = el.getAttribute('data-a'), e = el.getAttribute('data-e');
+      if (!a && !e) return;
+      this._held = true;
       try {
         if (a) this._hass.callService('hassio', 'addon_start', { addon: a });
         else if (e) this.dispatchEvent(new CustomEvent('hass-more-info', { detail: { entityId: e }, bubbles: true, composed: true }));
@@ -267,14 +306,15 @@ class MenuTuilesCardEditor extends HTMLElement {
       this._forms.push(f);
       return f;
     };
-    const L = { title: 'Titre', icon: 'Emoji ou icône (mdi:…)', subtitle: 'Sous-titre', banner_color: 'Couleur du bandeau (#rrggbb)', columns: 'Colonnes', tile_height: 'Hauteur des tuiles (px)', name: 'Nom', color: 'Dégradé', path: 'Page (sélecteur de navigation)', entity: 'Entité (version / mise à jour)', show_on: 'Affichage', show_if: 'Afficher seulement si (ex. {input_select.x} = Eté)', tcolor: 'Dégradé de la tuile (sinon celui de la catégorie)', start_addon: 'Add-on à démarrer (appui long)', badge: 'Pastille (texte ; plusieurs lignes = première condition vraie)', badge_rules: 'Couleur de la pastille (ex. [{sensor.x} >= 90] rouge)', lines: 'Lignes de texte (une par ligne, ex. Mois {sensor.x|0} kWh)', image: 'Image (URL, sinon celle de l’entité)', no_image: 'Emoji / icône seulement (sans image)' };
+    const L = { gradient: 'Dégradé (ex. hsl(205,85%,52%), hsl(222,80%,38%) ou un nom)', value: 'Grande valeur (ex. {sensor.x|0} %) ; plusieurs lignes = première condition vraie', bar: 'Barre de progression 0-100 (ex. {sensor.x})', style: 'Style', columns_desktop: 'Colonnes (grand écran, facultatif)', show_banner: 'Afficher le bandeau', accent: 'Couleur d’accent (#rrggbb)', active_if: 'Tuile allumée si (ex. {light.x} = on, ou {x} ~ ^(on|open)$)', show_state: 'Afficher l’état de l’entité', state_text: 'Texte sous le nom (remplace l’état)', title: 'Titre', icon: 'Emoji ou icône (mdi:…)', subtitle: 'Sous-titre', banner_color: 'Couleur du bandeau (#rrggbb)', columns: 'Colonnes', tile_height: 'Hauteur des tuiles (px)', name: 'Nom', color: 'Dégradé', path: 'Page (sélecteur de navigation)', entity: 'Entité (version / mise à jour)', show_on: 'Affichage', show_if: 'Afficher seulement si (ex. {input_select.x} = Eté)', tcolor: 'Dégradé de la tuile (sinon celui de la catégorie)', start_addon: 'Add-on à démarrer (appui long)', badge: 'Pastille (texte ; plusieurs lignes = première condition vraie)', badge_rules: 'Couleur de la pastille (ex. [{sensor.x} >= 90] rouge)', lines: 'Lignes de texte (une par ligne, ex. Mois {sensor.x|0} kWh)', image: 'Image (URL, sinon celle de l’entité)', no_image: 'Emoji / icône seulement (sans image)' };
     const gen = [
       { type: 'grid', name: '', schema: [{ name: 'icon', selector: { text: {} } }, { name: 'title', selector: { text: {} } }] },
       { name: 'subtitle', selector: { text: {} } },
-      { type: 'grid', name: '', schema: [{ name: 'columns', selector: { number: { min: 1, max: 4, mode: 'box' } } }, { name: 'tile_height', selector: { number: { min: 60, max: 200, step: 4, mode: 'box' } } }] },
-      { name: 'banner_color', selector: { text: {} } }
+      ...(this._fixed ? [] : [{ name: 'style', selector: { select: { mode: 'dropdown', options: [{ value: 'parametres', label: 'Paramètres (tuiles dégradées)' }, { value: 'accueil', label: 'Accueil (tuiles à icône)' }] } } }]),
+      { type: 'grid', name: '', schema: [{ name: 'columns', selector: { number: { min: 1, max: 8, mode: 'box' } } }, { name: 'columns_desktop', selector: { number: { min: 1, max: 8, mode: 'box' } } }, { name: 'tile_height', selector: { number: { min: 60, max: 200, step: 4, mode: 'box' } } }] },
+      { type: 'grid', name: '', schema: [{ name: 'banner_color', selector: { text: {} } }, { name: 'show_banner', selector: { boolean: {} } }] }
     ];
-    root.appendChild(mk(gen, Object.assign({ icon: '🧰', title: 'Menu', subtitle: '', columns: 2, tile_height: 96, banner_color: '#546e7a' }, this._c), L, v => { this._c = Object.assign({}, this._c, v); this._emit(); }));
+    root.appendChild(mk(gen, Object.assign({ icon: '🧰', title: 'Menu', subtitle: '', style: this._fixed || 'parametres', columns: 2, tile_height: ({ mesure: 140, accueil: 116 })[this._c.style || this._fixed] || 96, banner_color: '#546e7a', show_banner: (this._c.style || 'parametres') === 'parametres' }, this._c), L, v => { const old = this._c.style || 'parametres'; if (v.style && v.style !== old) { v.tile_height = v.style === 'accueil' ? 116 : 96; v.show_banner = v.style === 'parametres'; } this._c = Object.assign({}, this._c, v); this._emit(); if (v.style && v.style !== old) this._build(); }));
     const colorOpts = Object.keys(MT_GRAD).map(k => ({ value: k, label: MT_GRAD[k][2] }));
     this._cats().forEach((cat, ci) => {
       const key = 'c' + ci;
@@ -315,7 +355,29 @@ class MenuTuilesCardEditor extends HTMLElement {
         if (ti < (cat.tools || []).length - 1) ts.appendChild(this._btn(MT_SVG.down, 'Descendre', () => this._mut(c => { const a = c[ci].tools; const x = a.splice(ti, 1)[0]; a.splice(ti + 1, 0, x); }, true)));
         ts.appendChild(this._btn(MT_SVG.del, 'Supprimer l’outil', () => this._mut(c => { c[ci].tools.splice(ti, 1); }, true)));
         tb.appendChild(ts);
-        const tsch = [
+        const accStyle = this._c.style === 'accueil';
+        const mesStyle = this._c.style === 'mesure';
+        const tsch = mesStyle ? [
+          { type: 'grid', name: '', schema: [{ name: 'icon', selector: { text: {} } }, { name: 'name', selector: { text: {} } }] },
+          { name: 'path', selector: { navigation: {} } },
+          { name: 'entity', selector: { entity: {} } },
+          { name: 'gradient', selector: { text: {} } },
+          { name: 'value', selector: { text: { multiline: true } } },
+          { name: 'bar', selector: { text: {} } },
+          { name: 'badge', selector: { text: { multiline: true } } },
+          { name: 'badge_rules', selector: { text: { multiline: true } } },
+          { name: 'lines', selector: { text: { multiline: true } } },
+          { name: 'show_if', selector: { text: {} } }
+        ] : accStyle ? [
+          { type: 'grid', name: '', schema: [{ name: 'icon', selector: { icon: {} } }, { name: 'name', selector: { text: {} } }] },
+          { name: 'path', selector: { navigation: {} } },
+          { name: 'entity', selector: { entity: {} } },
+          { type: 'grid', name: '', schema: [{ name: 'accent', selector: { text: {} } }, { name: 'show_state', selector: { boolean: {} } }] },
+          { name: 'active_if', selector: { text: {} } },
+          { name: 'state_text', selector: { text: {} } },
+          { name: 'show_on', selector: { select: { mode: 'dropdown', options: [{ value: 'all', label: 'Partout' }, { value: 'mobile', label: 'Mobile seulement' }, { value: 'desktop', label: 'Ordinateur seulement' }] } } },
+          { name: 'show_if', selector: { text: {} } }
+        ] : [
           { type: 'grid', name: '', schema: [{ name: 'icon', selector: { text: {} } }, { name: 'name', selector: { text: {} } }] },
           { name: 'path', selector: { navigation: {} } },
           { name: 'entity', selector: { entity: {} } },
@@ -327,11 +389,11 @@ class MenuTuilesCardEditor extends HTMLElement {
           { name: 'show_on', selector: { select: { mode: 'dropdown', options: [{ value: 'all', label: 'Partout' }, { value: 'mobile', label: 'Mobile seulement' }, { value: 'desktop', label: 'Ordinateur seulement' }] } } },
           { name: 'start_addon', selector: { text: {} } }, { name: 'image', selector: { text: {} } }, { name: 'no_image', selector: { boolean: {} } }
         ];
-        tb.appendChild(mk(tsch, Object.assign({ show_on: 'all' }, t, { lines: Array.isArray(t.lines) ? t.lines.join('\n') : (t.lines || '') }), L, v => {
+        tb.appendChild(mk(tsch, Object.assign({ show_on: 'all', show_state: true }, t, { lines: Array.isArray(t.lines) ? t.lines.join('\n') : (t.lines || '') }), L, v => {
           const nv = Object.assign({}, v);
           if (typeof nv.lines === 'string') nv.lines = nv.lines.split('\n').map(x => x.trim()).filter(Boolean);
           if (Array.isArray(nv.lines) && !nv.lines.length) delete nv.lines;
-          Object.keys(nv).forEach(k => { if (nv[k] === '' || nv[k] === undefined || nv[k] === null || (k === 'show_on' && nv[k] === 'all') || (k === 'no_image' && nv[k] === false)) delete nv[k]; });
+          Object.keys(nv).forEach(k => { if (nv[k] === '' || nv[k] === undefined || nv[k] === null || (k === 'show_on' && nv[k] === 'all') || (k === 'no_image' && nv[k] === false) || (k === 'show_state' && nv[k] === true)) delete nv[k]; });
           this._mut(c => { c[ci].tools[ti] = nv; }, false);
           tl.textContent = (nv.icon || '🔧') + ' ' + (nv.name || nv.path || 'Outil');
         }));
@@ -351,7 +413,19 @@ class MenuTuilesCardEditor extends HTMLElement {
   }
 }
 
+class TuilesMesureCard extends MenuTuilesCard {
+  static getConfigElement() { return document.createElement('tuiles-mesure-card-editor'); }
+  static getStubConfig() { return { columns: 2, tile_height: 140, categories: [{ name: '', tools: [{ icon: '📱', name: 'Appareil', entity: 'sensor.exemple_battery_level', gradient: 'hsl(205,85%,52%), hsl(222,80%,38%)', value: '{sensor.exemple_battery_level|0} %', bar: '{sensor.exemple_battery_level}', lines: ['🕒 {sensor.exemple_battery_level.last_updated|heure}'] }] }] }; }
+  setConfig(c) { super.setConfig(Object.assign({}, c, { style: 'mesure' })); }
+}
+class TuilesMesureCardEditor extends MenuTuilesCardEditor {
+  constructor() { super(); this._fixed = 'mesure'; }
+  setConfig(c) { super.setConfig(Object.assign({}, c, { style: 'mesure' })); }
+}
 if (!customElements.get('menu-tuiles-card')) customElements.define('menu-tuiles-card', MenuTuilesCard);
+if (!customElements.get('tuiles-mesure-card')) customElements.define('tuiles-mesure-card', TuilesMesureCard);
+if (!customElements.get('tuiles-mesure-card-editor')) customElements.define('tuiles-mesure-card-editor', TuilesMesureCardEditor);
 if (!customElements.get('menu-tuiles-card-editor')) customElements.define('menu-tuiles-card-editor', MenuTuilesCardEditor);
 window.customCards = window.customCards || [];
+window.customCards.push({ type: 'tuiles-mesure-card', name: 'Tuiles de mesure', description: 'Tuiles de mesure (valeur, barre, pastille, lignes de texte) réglables par l’interface', preview: false });
 window.customCards.push({ type: 'menu-tuiles-card', name: 'Menu de tuiles', description: 'Menu de tuiles dégradées par catégories, éditable par l’interface (ajout à la volée d’outils et de catégories)', preview: false });
