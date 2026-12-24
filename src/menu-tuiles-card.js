@@ -36,12 +36,49 @@ class MenuTuilesCard extends HTMLElement {
     const sig = this._sig();
     if (first || sig !== this._lastSig) { this._lastSig = sig; this._render(); }
   }
+  _texts(t) { return [t.badge].concat(Array.isArray(t.lines) ? t.lines : []).filter(x => typeof x === 'string' && x); }
   _ids() {
     const o = [];
-    (this._c ? this._c.categories : []).forEach(c => (c.tools || []).forEach(t => { if (t.entity) o.push(t.entity); }));
+    (this._c ? this._c.categories : []).forEach(c => (c.tools || []).forEach(t => {
+      if (t.entity) o.push(t.entity);
+      this._texts(t).forEach(x => { String(x).replace(/\{([^{}]+)\}/g, (m, k) => { const q = this._tok(k); if (q.id) o.push(q.id); return m; }); });
+    }));
     return o;
   }
-  _sig() { return this._ids().map(id => { const s = this._hass && this._hass.states[id]; return s ? s.state + (s.attributes ? s.attributes.installed_version : '') : '-'; }).join('|') + (this._mobile() ? 'm' : 'd'); }
+  _sig() {
+    const h = this._hass;
+    let cnt = '';
+    if (h) (this._c ? this._c.categories : []).forEach(c => (c.tools || []).forEach(t => this._texts(t).forEach(x => String(x).replace(/\{count:([a-z_]+)=([^{}|]+)\}/g, (m, d, s) => { cnt += Object.values(h.states).filter(e => e.entity_id.startsWith(d + '.') && e.state === s).length + ','; return m; }))));
+    return this._ids().map(id => { const s = h && h.states[id]; return s ? s.state + (s.attributes ? s.attributes.installed_version : '') : '-'; }).join('|') + cnt + (this._mobile() ? 'm' : 'd');
+  }
+  /* Jeton {entité}, {entité|2} (décimales), {entité|fr} (état traduit), {entité|heure}, {entité|il_y_a}, {entité.attribut}, {count:domaine=état} */
+  _tok(k) {
+    if (k.indexOf('count:') === 0) return { count: k.slice(6) };
+    const p = k.split('|'), segs = p[0].trim().split('.');
+    return { id: segs.slice(0, 2).join('.'), attr: segs.slice(2).join('.'), fmt: (p[1] || '').trim() };
+  }
+  _tplv(k) {
+    const h = this._hass, q = this._tok(k);
+    if (q.count !== undefined) {
+      const m = q.count.split('='), d = m[0].trim(), st = (m[1] || '').trim();
+      return String(Object.values(h.states).filter(e => e.entity_id.startsWith(d + '.') && e.state === st).length);
+    }
+    const s = h.states[q.id];
+    if (!s) return '—';
+    let v = q.attr ? (s.attributes || {})[q.attr] : s.state;
+    if (v === undefined || v === null || v === 'unknown' || v === 'unavailable') return '—';
+    if (/^\d+$/.test(q.fmt)) { const n = Number(v); return isNaN(n) ? '—' : n.toFixed(Number(q.fmt)).replace('.', ','); }
+    if (q.fmt === 'fr' && !q.attr) { try { return h.formatEntityState(s); } catch (x) { return String(v); } }
+    if (q.fmt === 'heure' || q.fmt === 'il_y_a') {
+      const d = new Date(v);
+      if (isNaN(d)) return '—';
+      if (q.fmt === 'heure') return d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' });
+      const m = Math.round((Date.now() - d) / 60000);
+      return m < 1 ? 'à l’instant' : m < 60 ? m + ' min' : m < 1440 ? Math.floor(m / 60) + ' h' : Math.floor(m / 1440) + ' j';
+    }
+    return String(v);
+  }
+  _tpl(x) { return String(x == null ? '' : x).replace(/\{([^{}]+)\}/g, (m, k) => this._tplv(k)); }
   _mobile() { try { return window.matchMedia('(max-width: 767px)').matches; } catch (e) { return false; } }
   _esc(x) { return String(x == null ? '' : x).split('&').join('&amp;').split('<').join('&lt;').split('>').join('&gt;').split('"').join('&quot;').split("'").join('&#39;'); }
   _grad(k) {
@@ -57,6 +94,9 @@ class MenuTuilesCard extends HTMLElement {
   }
   _info(t) {
     const h = this._hass;
+    if (h && (t.badge || (Array.isArray(t.lines) && t.lines.length))) {
+      return { badge: this._tpl(t.badge || ''), bbg: '', line: (Array.isArray(t.lines) ? t.lines : []).map(l => this._tpl(l)).filter(Boolean) };
+    }
     const s = t.entity && h ? h.states[t.entity] : null;
     if (!s) return { badge: '', bbg: '', line: '' };
     const dom = t.entity.split('.')[0], a = s.attributes || {};
@@ -84,7 +124,7 @@ class MenuTuilesCard extends HTMLElement {
   }
   _tile(t, grad, ci, ti) {
     const i = this._info(t), H = this._c.tile_height;
-    return `<div data-p="${this._esc(t.path || '')}" data-e="${this._esc(t.entity || '')}" data-a="${this._esc(t.start_addon || '')}" style="cursor:pointer;position:relative;overflow:hidden;box-sizing:border-box;min-height:${H}px;border-radius:14px;color:#fff;background:${grad};box-shadow:0 2px 6px rgba(0,0,0,.28);font-family:Arial,Helvetica,sans-serif;-webkit-tap-highlight-color:transparent;user-select:none"><div style="position:relative;height:100%;min-height:${H}px;box-sizing:border-box;padding:10px;display:flex;flex-direction:column;justify-content:space-between"><span style="position:absolute;right:-6px;bottom:-12px;font-size:62px;line-height:1;opacity:.13">${this._glyph(t, 'wm')}</span><div style="display:flex;align-items:flex-start;justify-content:space-between;gap:4px;position:relative">${this._glyph(t, 'main')}${i.badge ? `<span style="background:${i.bbg};border-radius:10px;padding:1px 7px;font-weight:700;font-size:11px;white-space:nowrap">${this._esc(i.badge)}</span>` : ''}</div><div style="position:relative"><div style="font-weight:700;font-size:14px;line-height:1.2;margin-top:6px;overflow-wrap:anywhere">${this._esc(t.name || t.path || 'Outil')}</div>${i.line ? `<div style="font-size:11.5px;opacity:.95;margin-top:2px;line-height:1.3">${this._esc(i.line)}</div>` : ''}</div></div></div>`;
+    return `<div data-p="${this._esc(t.path || '')}" data-e="${this._esc(t.entity || '')}" data-a="${this._esc(t.start_addon || '')}" style="cursor:pointer;position:relative;overflow:hidden;box-sizing:border-box;min-height:${H}px;border-radius:14px;color:#fff;background:${grad};box-shadow:0 2px 6px rgba(0,0,0,.28);font-family:Arial,Helvetica,sans-serif;-webkit-tap-highlight-color:transparent;user-select:none"><div style="position:relative;height:100%;min-height:${H}px;box-sizing:border-box;padding:10px;display:flex;flex-direction:column;justify-content:space-between"><span style="position:absolute;right:-6px;bottom:-12px;font-size:62px;line-height:1;opacity:.13">${this._glyph(t, 'wm')}</span><div style="display:flex;align-items:flex-start;justify-content:space-between;gap:4px;position:relative">${this._glyph(t, 'main')}${i.badge ? `<span style="background:${i.bbg || 'rgba(255,255,255,.26)'};border-radius:10px;padding:1px 7px;font-weight:700;font-size:11px;white-space:nowrap">${this._esc(i.badge)}</span>` : ''}</div><div style="position:relative"><div style="font-weight:700;font-size:14px;line-height:1.2;margin-top:6px;overflow-wrap:anywhere">${this._esc(t.name || t.path || 'Outil')}</div>${(Array.isArray(i.line) ? i.line : [i.line]).filter(Boolean).map(l => `<div style="font-size:11.5px;opacity:.95;margin-top:2px;line-height:1.3;overflow-wrap:anywhere">${this._esc(l)}</div>`).join('')}</div></div></div>`;
   }
   _render() {
     if (!this._root || !this._c) return;
@@ -165,7 +205,7 @@ class MenuTuilesCardEditor extends HTMLElement {
       this._forms.push(f);
       return f;
     };
-    const L = { title: 'Titre', icon: 'Emoji ou icône (mdi:…)', subtitle: 'Sous-titre', banner_color: 'Couleur du bandeau (#rrggbb)', columns: 'Colonnes', tile_height: 'Hauteur des tuiles (px)', name: 'Nom', color: 'Dégradé', path: 'Page (sélecteur de navigation)', entity: 'Entité (version / mise à jour)', show_on: 'Affichage', start_addon: 'Add-on à démarrer (appui long)', image: 'Image (URL, sinon celle de l’entité)', no_image: 'Emoji / icône seulement (sans image)' };
+    const L = { title: 'Titre', icon: 'Emoji ou icône (mdi:…)', subtitle: 'Sous-titre', banner_color: 'Couleur du bandeau (#rrggbb)', columns: 'Colonnes', tile_height: 'Hauteur des tuiles (px)', name: 'Nom', color: 'Dégradé', path: 'Page (sélecteur de navigation)', entity: 'Entité (version / mise à jour)', show_on: 'Affichage', start_addon: 'Add-on à démarrer (appui long)', badge: 'Pastille (texte, ex. {sensor.x|0} VA)', lines: 'Lignes de texte (une par ligne, ex. Mois {sensor.x|0} kWh)', image: 'Image (URL, sinon celle de l’entité)', no_image: 'Emoji / icône seulement (sans image)' };
     const gen = [
       { type: 'grid', name: '', schema: [{ name: 'icon', selector: { text: {} } }, { name: 'title', selector: { text: {} } }] },
       { name: 'subtitle', selector: { text: {} } },
@@ -217,11 +257,15 @@ class MenuTuilesCardEditor extends HTMLElement {
           { type: 'grid', name: '', schema: [{ name: 'icon', selector: { text: {} } }, { name: 'name', selector: { text: {} } }] },
           { name: 'path', selector: { navigation: {} } },
           { name: 'entity', selector: { entity: {} } },
+          { name: 'badge', selector: { text: {} } },
+          { name: 'lines', selector: { text: { multiline: true } } },
           { name: 'show_on', selector: { select: { mode: 'dropdown', options: [{ value: 'all', label: 'Partout' }, { value: 'mobile', label: 'Mobile seulement' }, { value: 'desktop', label: 'Ordinateur seulement' }] } } },
           { name: 'start_addon', selector: { text: {} } }, { name: 'image', selector: { text: {} } }, { name: 'no_image', selector: { boolean: {} } }
         ];
-        tb.appendChild(mk(tsch, Object.assign({ show_on: 'all' }, t), L, v => {
+        tb.appendChild(mk(tsch, Object.assign({ show_on: 'all' }, t, { lines: Array.isArray(t.lines) ? t.lines.join('\n') : (t.lines || '') }), L, v => {
           const nv = Object.assign({}, v);
+          if (typeof nv.lines === 'string') nv.lines = nv.lines.split('\n').map(x => x.trim()).filter(Boolean);
+          if (Array.isArray(nv.lines) && !nv.lines.length) delete nv.lines;
           Object.keys(nv).forEach(k => { if (nv[k] === '' || nv[k] === undefined || nv[k] === null || (k === 'show_on' && nv[k] === 'all') || (k === 'no_image' && nv[k] === false)) delete nv[k]; });
           this._mut(c => { c[ci].tools[ti] = nv; }, false);
           tl.textContent = (nv.icon || '🔧') + ' ' + (nv.name || nv.path || 'Outil');
