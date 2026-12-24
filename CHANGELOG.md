@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.1
+
+`menu-tuiles-card` : nouveau style `bandeau` (boutons larges de 56 px : icône, nom ›, sous-titre calculé, dégradé, page ou `#fenêtre`), réglable dans le formulaire.
+
 ## 1.2.0
 
 - `menu-tuiles-card` : nouveau style `accueil` (tuiles de l'accueil : icône, couleur d'accent, tuile allumée selon une condition `active_if`, 4 colonnes sur mobile et `columns_desktop` sur grand écran).
