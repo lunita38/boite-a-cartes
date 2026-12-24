@@ -38,7 +38,7 @@ class CpapSyntheseCard extends HTMLElement {
   set hass(h) {
     this._hass = h;
     if (!this._c) return;
-    const sig = this._ids().map((i) => (h.states[i] || {}).state).join('|');
+    const sig = this._ids().concat([this._c.apnee, this._c.hypopnee]).map((i) => (h.states[i] || {}).state).join('|');
     if (sig !== this._sig) { this._sig = sig; this._maj(); }
   }
   _suffixe() { return this._c.entity.replace(/^sensor\.ahi/, ''); }
@@ -127,11 +127,14 @@ class CpapSyntheseCard extends HTMLElement {
         <div class="lab ends"><span>${cpapHeure(d.debut)}</span><span>${lib}</span><span>${cpapHeure(d.fin)}</span></div>
         ${note ? `<div class="sm">${note}</div>` : ''}</div>`;
     }
+    const ap = c.apnee && h.states[c.apnee] ? cpapNum(h.states[c.apnee]) : null;
+    const hy = c.hypopnee && h.states[c.hypopnee] ? cpapNum(h.states[c.hypopnee]) : null;
+    const detailIah = ap != null || hy != null ? `Apnées ${cpapDec(ap)} · Hypopnées ${cpapDec(hy)}` : 'événements/h';
     const on = val('mask_on_off');
     const tuile = (g, lib, v, sous, em, n) => `<div class="tile${hach(n)}" style="background:linear-gradient(135deg,${g})"><small>${lib}</small><b>${v}</b><small>${sous}</small><em>${em}</em></div>`;
     const tuiles = `<div class="grille">
       ${tuile('#43a047,#2e7d32', 'Utilisation', cpapHM(usage), d.pauses.length ? 'sans la pause' : 'cette nuit', '⏱', 'usage')}
-      ${tuile('#1e88e5,#1565c0', 'IAH', cpapDec(val('ahi')), 'événements/h', '🫁', 'ahi')}
+      ${tuile('#1e88e5,#1565c0', 'IAH', cpapDec(val('ahi')), detailIah, '🫁', 'ahi')}
       ${tuile('#8e24aa,#6a1b9a', 'Fuites masque', cpapDec(val('mask_leak')), `L/min · score ${val('leak_score') ?? '–'}/${CPAP_MAX.leak}`, '💨', 'mask_leak')}
       ${tuile('#fb8c00,#ef6c00', 'Observance 30 j', val('compliance_30_days') == null ? '–' : `${Math.round(val('compliance_30_days'))} %`, on == null ? '' : `pose/retrait ×${Math.round(on)}`, '📅', 'compliance_30_days')}
     </div>`;
@@ -222,11 +225,13 @@ class CpapSyntheseCardEditor extends HTMLElement {
     if (!this._hass || !this._c) return;
     if (!this._f) {
       this._f = document.createElement('ha-form');
-      const L = { entity: 'Capteur AHI de la CPAP (les autres sont retrouvés tout seuls)', ecran: "Écran du téléphone (capteur « interactif », facultatif : place les pauses sur la frise)", title: 'Titre', seuil_pause: 'Pause = écran allumé au moins (minutes)', cible_h: 'Cible de durée par nuit (heures)', graphique: 'Afficher le graphique des nuits', nb_nuits: "Nombre de nuits d'historique", plie_historique: 'Historique des nuits replié', plie_detail: 'Détail du score replié', plie_chambre: 'Chambre repliée', plie_fraicheur: 'Fraîcheur du capteur repliée' };
+      const L = { entity: 'Capteur AHI de la CPAP (les autres sont retrouvés tout seuls)', apnee: "Indice d'apnées (facultatif, ancienne intégration resmed_myair)", hypopnee: "Indice d'hypopnées (facultatif, ancienne intégration resmed_myair)", ecran: "Écran du téléphone (capteur « interactif », facultatif : place les pauses sur la frise)", title: 'Titre', seuil_pause: 'Pause = écran allumé au moins (minutes)', cible_h: 'Cible de durée par nuit (heures)', graphique: 'Afficher le graphique des nuits', nb_nuits: "Nombre de nuits d'historique", plie_historique: 'Historique des nuits replié', plie_detail: 'Détail du score replié', plie_chambre: 'Chambre repliée', plie_fraicheur: 'Fraîcheur du capteur repliée' };
       this._f.computeLabel = (s) => L[s.name] || s.name;
       this._f.schema = [
         { name: 'entity', selector: { entity: { domain: 'sensor' } } },
         { name: 'ecran', selector: { entity: { domain: 'binary_sensor' } } },
+        { name: 'apnee', selector: { entity: { domain: 'sensor' } } },
+        { name: 'hypopnee', selector: { entity: { domain: 'sensor' } } },
         { name: 'title', selector: { text: {} } },
         { type: 'grid', name: '', schema: [
           { name: 'seuil_pause', selector: { number: { min: 5, max: 120, step: 5, mode: 'box', unit_of_measurement: 'min' } } },
