@@ -1,5 +1,12 @@
 # Changelog
 
+## À venir
+
+`cpap-synthese-card` :
+
+- Historique des nuits : graphique des dernières nuits (14 par défaut, réglable) et tableau repliable (durée, score, IAH, fuites, nombre de poses du masque).
+- Correction : chaque mesure est rattachée à la bonne nuit grâce au capteur « Night » (avant, plusieurs mesures d'une même nuit pouvaient se mélanger).
+
 ## 1.0.1
 
 Nouvelle carte `cpap-synthese-card` (synthèse CPAP ResMed myAir) :
