@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.2
+
+- Nouvelle carte `tuile-card` : une seule tuile (styles bandeau, paramètres, accueil, mesure) avec lien, fenêtre (`#popup`) ou action au toucher (service, entité, données), réglable dans le formulaire.
+- `menu-tuiles-card` : chaque tuile peut aussi avoir une `action`.
+
 ## 1.2.1
 
 `menu-tuiles-card` : nouveau style `bandeau` (boutons larges de 56 px : icône, nom ›, sous-titre calculé, dégradé, page ou `#fenêtre`), réglable dans le formulaire.
