@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.0
+
+`menu-tuiles-card` : chaque tuile peut afficher une pastille et des lignes de texte calculées, réglables dans le formulaire (ha-form).
+
+- Jetons `{entité}`, `{entité.attribut}`, formats `|0` (décimales), `|fr`, `|heure`, `|date`, `|il_y_a` et tables `a=x,b=y,*=z`.
+- Compteurs `{count:…}`, `{maj:…}`, `{last:automation|…}`, `{lowest:…}`.
+- Conditions `[A = B]` en début de ligne, couleur de pastille par règles, dégradé par tuile, condition d'affichage `show_if`, catégorie sans titre.
+- Rien ne change pour les menus existants.
+
 ## 1.0.3
 
 `cpap-synthese-card` : indices d'apnées et d'hypopnées affichés sous l'IAH (options `apnee` et `hypopnee`, capteurs de l'ancienne intégration resmed_myair, facultatifs).
