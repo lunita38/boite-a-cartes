@@ -1,5 +1,5 @@
-/* boite-a-cartes 1.2.2 — fichier généré par scripts/build.sh, ne pas modifier à la main */
-window.BOITE_A_CARTES_VERSION = "1.2.2";
+/* boite-a-cartes 1.2.3 — fichier généré par scripts/build.sh, ne pas modifier à la main */
+window.BOITE_A_CARTES_VERSION = "1.2.3";
 
 /* ===== cpap-synthese-card.js ===== */
 (() => {

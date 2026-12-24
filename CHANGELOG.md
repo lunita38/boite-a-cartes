@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.3
+
+`tuile-card` et tuiles du menu : le toucher peut ouvrir la fiche de l'entité (`tap_more_info`), une action peut se lancer au maintien (`hold_action`) et le bandeau a un fond neutre gris au texte centré (`neutral`).
+
 ## 1.2.2
 
 - Nouvelle carte `tuile-card` : une seule tuile (styles bandeau, paramètres, accueil, mesure) avec lien, fenêtre (`#popup`) ou action au toucher (service, entité, données), réglable dans le formulaire.
