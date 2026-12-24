@@ -1,6 +1,6 @@
 # Changelog
 
-## À venir
+## 1.0.3
 
 `cpap-synthese-card` : indices d'apnées et d'hypopnées affichés sous l'IAH (options `apnee` et `hypopnee`, capteurs de l'ancienne intégration resmed_myair, facultatifs).
 
