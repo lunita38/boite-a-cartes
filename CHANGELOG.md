@@ -1,6 +1,6 @@
 # Changelog
 
-## À venir
+## 1.0.2
 
 `cpap-synthese-card` :
 
