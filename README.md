@@ -8,7 +8,7 @@ Mes cartes Lovelace personnelles, regroupées dans un seul fichier pour HACS.
 3. La ressource à déclarer est `/local/community/boite-a-cartes/boite-a-cartes.js` (type module).
 
 ## Cartes
-`selecteur-etat-card`, `menu-tuiles-card`, `journal-changes-card`, `trace-automation-card`, `pastilles-alerte-card`.
+`selecteur-etat-card`, `menu-tuiles-card`, `journal-changes-card`, `trace-automation-card`, `pastilles-alerte-card`, `cpap-synthese-card` (à venir).
 
 ## Dernière version : 1.0.0
 Première version, voir le [CHANGELOG](CHANGELOG.md).
