@@ -151,6 +151,7 @@ class MenuTuilesCard extends HTMLElement {
     return `linear-gradient(135deg, ${MT_GRAD.bleu[0]}, ${MT_GRAD.bleu[1]})`;
   }
   _visible(t) {
+    if (t.show_if && this._hass && !this._cond('[' + String(t.show_if).replace(/^\s*\[|\]\s*$/g, '') + '] x').ok) return false;
     if (t.show_on === 'mobile') return this._mobile();
     if (t.show_on === 'desktop') return !this._mobile();
     return true;
@@ -197,8 +198,8 @@ class MenuTuilesCard extends HTMLElement {
       const tools = (cat.tools || []).filter(t => this._visible(t));
       const grad = this._grad(cat.color), g = MT_GRAD[cat.color];
       const dot = g ? g[0] : '#546e7a';
-      html += `<div style="display:flex;align-items:center;gap:8px;margin:16px 4px 8px;color:var(--primary-text-color)"><span style="font-size:18px;line-height:1">${this._esc(cat.icon || '')}</span><span style="font-size:15px;font-weight:700;flex:1;min-width:0">${this._esc(cat.name || '')}</span><span style="background:${dot};color:#fff;border-radius:10px;padding:0 8px;font-size:11px;font-weight:700">${tools.length}</span></div>`;
-      html += `<div style="display:grid;grid-template-columns:repeat(${n}, minmax(0, 1fr));gap:8px">${tools.map((t, ti) => this._tile(t, grad, ci, ti)).join('')}</div>`;
+      if (cat.name || cat.icon) html += `<div style="display:flex;align-items:center;gap:8px;margin:16px 4px 8px;color:var(--primary-text-color)"><span style="font-size:18px;line-height:1">${this._esc(cat.icon || '')}</span><span style="font-size:15px;font-weight:700;flex:1;min-width:0">${this._esc(cat.name || '')}</span><span style="background:${dot};color:#fff;border-radius:10px;padding:0 8px;font-size:11px;font-weight:700">${tools.length}</span></div>`;
+      html += `<div style="display:grid;grid-template-columns:repeat(${n}, minmax(0, 1fr));gap:8px;${cat.name || cat.icon ? '' : 'margin-top:8px'}">${tools.map((t, ti) => this._tile(t, t.color ? this._grad(t.color) : grad, ci, ti)).join('')}</div>`;
     });
     this._root.innerHTML = html;
   }
@@ -266,7 +267,7 @@ class MenuTuilesCardEditor extends HTMLElement {
       this._forms.push(f);
       return f;
     };
-    const L = { title: 'Titre', icon: 'Emoji ou icône (mdi:…)', subtitle: 'Sous-titre', banner_color: 'Couleur du bandeau (#rrggbb)', columns: 'Colonnes', tile_height: 'Hauteur des tuiles (px)', name: 'Nom', color: 'Dégradé', path: 'Page (sélecteur de navigation)', entity: 'Entité (version / mise à jour)', show_on: 'Affichage', start_addon: 'Add-on à démarrer (appui long)', badge: 'Pastille (texte ; plusieurs lignes = première condition vraie)', badge_rules: 'Couleur de la pastille (ex. [{sensor.x} >= 90] rouge)', lines: 'Lignes de texte (une par ligne, ex. Mois {sensor.x|0} kWh)', image: 'Image (URL, sinon celle de l’entité)', no_image: 'Emoji / icône seulement (sans image)' };
+    const L = { title: 'Titre', icon: 'Emoji ou icône (mdi:…)', subtitle: 'Sous-titre', banner_color: 'Couleur du bandeau (#rrggbb)', columns: 'Colonnes', tile_height: 'Hauteur des tuiles (px)', name: 'Nom', color: 'Dégradé', path: 'Page (sélecteur de navigation)', entity: 'Entité (version / mise à jour)', show_on: 'Affichage', show_if: 'Afficher seulement si (ex. {input_select.x} = Eté)', tcolor: 'Dégradé de la tuile (sinon celui de la catégorie)', start_addon: 'Add-on à démarrer (appui long)', badge: 'Pastille (texte ; plusieurs lignes = première condition vraie)', badge_rules: 'Couleur de la pastille (ex. [{sensor.x} >= 90] rouge)', lines: 'Lignes de texte (une par ligne, ex. Mois {sensor.x|0} kWh)', image: 'Image (URL, sinon celle de l’entité)', no_image: 'Emoji / icône seulement (sans image)' };
     const gen = [
       { type: 'grid', name: '', schema: [{ name: 'icon', selector: { text: {} } }, { name: 'title', selector: { text: {} } }] },
       { name: 'subtitle', selector: { text: {} } },
@@ -321,6 +322,8 @@ class MenuTuilesCardEditor extends HTMLElement {
           { name: 'badge', selector: { text: { multiline: true } } },
           { name: 'badge_rules', selector: { text: { multiline: true } } },
           { name: 'lines', selector: { text: { multiline: true } } },
+          { name: 'color', selector: { select: { mode: 'dropdown', options: [{ value: '', label: 'Comme la catégorie' }].concat(colorOpts) } } },
+          { name: 'show_if', selector: { text: {} } },
           { name: 'show_on', selector: { select: { mode: 'dropdown', options: [{ value: 'all', label: 'Partout' }, { value: 'mobile', label: 'Mobile seulement' }, { value: 'desktop', label: 'Ordinateur seulement' }] } } },
           { name: 'start_addon', selector: { text: {} } }, { name: 'image', selector: { text: {} } }, { name: 'no_image', selector: { boolean: {} } }
         ];
