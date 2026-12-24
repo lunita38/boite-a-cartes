@@ -577,49 +577,112 @@ class MenuTuilesCard extends HTMLElement {
     const sig = this._sig();
     if (first || sig !== this._lastSig) { this._lastSig = sig; this._render(); }
   }
-  _texts(t) { return [t.badge].concat(Array.isArray(t.lines) ? t.lines : []).filter(x => typeof x === 'string' && x); }
-  _ids() {
-    const o = [];
-    (this._c ? this._c.categories : []).forEach(c => (c.tools || []).forEach(t => {
-      if (t.entity) o.push(t.entity);
-      this._texts(t).forEach(x => { String(x).replace(/\{([^{}]+)\}/g, (m, k) => { const q = this._tok(k); if (q.id) o.push(q.id); return m; }); });
-    }));
-    return o;
-  }
   _sig() {
     const h = this._hass;
-    let cnt = '';
-    if (h) (this._c ? this._c.categories : []).forEach(c => (c.tools || []).forEach(t => this._texts(t).forEach(x => String(x).replace(/\{count:([a-z_]+)=([^{}|]+)\}/g, (m, d, s) => { cnt += Object.values(h.states).filter(e => e.entity_id.startsWith(d + '.') && e.state === s).length + ','; return m; }))));
-    return this._ids().map(id => { const s = h && h.states[id]; return s ? s.state + (s.attributes ? s.attributes.installed_version : '') : '-'; }).join('|') + cnt + (this._mobile() ? 'm' : 'd');
+    if (!h) return '';
+    const o = [];
+    (this._c ? this._c.categories : []).forEach(c => (c.tools || []).forEach(t => { const i = this._info(t); o.push(i.badge + '~' + i.bbg + '~' + [].concat(i.line).join('~')); }));
+    return o.join('|') + (this._mobile() ? 'm' : 'd');
   }
-  /* Jeton {entité}, {entité|2} (décimales), {entité|fr} (état traduit), {entité|heure}, {entité|il_y_a}, {entité.attribut}, {count:domaine=état} */
-  _tok(k) {
-    if (k.indexOf('count:') === 0) return { count: k.slice(6) };
-    const p = k.split('|'), segs = p[0].trim().split('.');
-    return { id: segs.slice(0, 2).join('.'), attr: segs.slice(2).join('.'), fmt: (p[1] || '').trim() };
+  /* Moteur de texte : jetons {…} puis conditions [A = B] en début de ligne.
+     {entité} {entité.attribut} ; format après | : 2 (décimales), fr (état traduit), heure, date, il_y_a, ou table a=x,b=y,*=z ($ = valeur)
+     {count:domaine+entité*=état|format}  {last:automation|nom|heure|il_y_a}  {maj:major|minor|patch|autre}  {lowest:Nom=entité,…|texte si tout est à 100} */
+  _fmtMap(v, f) {
+    let def = null, out = null;
+    f.split(',').forEach(pair => {
+      const i = pair.indexOf('=');
+      if (i < 0) return;
+      const k = pair.slice(0, i).trim(), val = pair.slice(i + 1);
+      if (k === '*') def = val; else if (k === String(v) && out === null) out = val;
+    });
+    if (out === null) out = def === null ? String(v) : def;
+    return out.split('$').join(String(v));
   }
-  _tplv(k) {
-    const h = this._hass, q = this._tok(k);
-    if (q.count !== undefined) {
-      const m = q.count.split('='), d = m[0].trim(), st = (m[1] || '').trim();
-      return String(Object.values(h.states).filter(e => e.entity_id.startsWith(d + '.') && e.state === st).length);
+  _dt(d, mode) {
+    if (isNaN(d)) return '—';
+    const hm = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' });
+    if (mode === 'heure') return hm;
+    if (mode === 'date') {
+      const same = d.toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' }) === new Date().toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' });
+      return same ? hm : d.toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit', month: '2-digit', timeZone: 'Europe/Paris' }) + ' ' + hm;
     }
-    const s = h.states[q.id];
-    if (!s) return '—';
-    let v = q.attr ? (s.attributes || {})[q.attr] : s.state;
-    if (v === undefined || v === null || v === 'unknown' || v === 'unavailable') return '—';
-    if (/^\d+$/.test(q.fmt)) { const n = Number(v); return isNaN(n) ? '—' : n.toFixed(Number(q.fmt)).replace('.', ','); }
-    if (q.fmt === 'fr' && !q.attr) { try { return h.formatEntityState(s); } catch (x) { return String(v); } }
-    if (q.fmt === 'heure' || q.fmt === 'il_y_a') {
-      const d = new Date(v);
-      if (isNaN(d)) return '—';
-      if (q.fmt === 'heure') return d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' });
-      const m = Math.round((Date.now() - d) / 60000);
-      return m < 1 ? 'à l’instant' : m < 60 ? m + ' min' : m < 1440 ? Math.floor(m / 60) + ' h' : Math.floor(m / 1440) + ' j';
-    }
+    const m = Math.round((Date.now() - d) / 60000);
+    return m < 1 ? 'à l’instant' : m < 60 ? m + ' min' : m < 1440 ? Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0') : Math.floor(m / 1440) + ' j';
+  }
+  _fmtVal(v, f, s) {
+    f = (f || '').trim();
+    if (!f) return String(v);
+    if (f.indexOf('=') >= 0) return this._fmtMap(v, f);
+    if (/^\d+$/.test(f)) { const n = Number(v); return isNaN(n) ? '—' : n.toFixed(Number(f)).replace('.', ','); }
+    if (f === 'fr') { try { return this._hass.formatEntityState(s); } catch (x) { return String(v); } }
+    if (f === 'heure' || f === 'date' || f === 'il_y_a') return this._dt(new Date(v), f);
     return String(v);
   }
+  _matchId(pat, id) { return pat.slice(-1) === '*' ? id.indexOf(pat.slice(0, -1)) === 0 : (pat.indexOf('.') < 0 ? id.indexOf(pat + '.') === 0 : id === pat); }
+  _tplv(k) {
+    const h = this._hass, bar = k.indexOf('|'), body = (bar < 0 ? k : k.slice(0, bar)).trim(), f = bar < 0 ? '' : k.slice(bar + 1);
+    const vals = Object.values(h.states);
+    if (body.indexOf('count:') === 0) {
+      const r = body.slice(6), i = r.lastIndexOf('='), pats = r.slice(0, i).split('+').map(x => x.trim()), st = r.slice(i + 1).trim();
+      const n = vals.filter(e => pats.some(p => this._matchId(p, e.entity_id)) && (st === '*' || e.state === st)).length;
+      return this._fmtVal(n, f);
+    }
+    if (body.indexOf('last:') === 0) {
+      const d = body.slice(5);
+      let best = 0, nm = '';
+      vals.forEach(e => { if (e.entity_id.indexOf(d + '.') !== 0) return; const t = Date.parse((e.attributes || {}).last_triggered || ''); if (t > best) { best = t; nm = (e.attributes || {}).friendly_name || e.entity_id; } });
+      if (f.trim() === 'nom') return nm;
+      return best ? this._dt(new Date(best), f.trim() || 'heure') : '—';
+    }
+    if (body.indexOf('maj:') === 0) {
+      const n = v => String(v || '').replace(/^v/, '').split('.').map(x => parseInt(x, 10));
+      const c = { major: 0, minor: 0, patch: 0, autre: 0 };
+      vals.forEach(e => { if (e.entity_id.indexOf('update.') !== 0 || e.state !== 'on') return; const a = n((e.attributes || {}).installed_version), b = n((e.attributes || {}).latest_version); if (isNaN(a[0]) || isNaN(b[0])) c.autre++; else if (b[0] > a[0]) c.major++; else if (b[1] > a[1]) c.minor++; else c.patch++; });
+      return this._fmtVal(c[body.slice(4)] || 0, f);
+    }
+    if (body.indexOf('lowest:') === 0) {
+      const l = body.slice(7).split(',').map(x => { const i = x.indexOf('='); const e = h.states[x.slice(i + 1).trim()]; return [x.slice(0, i).trim(), e ? Number(e.state) : NaN]; }).filter(x => !isNaN(x[1])).sort((a, b) => a[1] - b[1]);
+      return l.length && l[0][1] < 100 ? l[0][0] + ' ' + l[0][1] + '/100' : f;
+    }
+    const segs = body.split('.'), id = segs.slice(0, 2).join('.'), attr = segs.slice(2).join('.'), s = h.states[id];
+    let v = !s ? 'undefined' : attr ? (s.attributes || {})[attr] : s.state;
+    if (v === undefined || v === null) v = 'undefined';
+    if (f.indexOf('=') >= 0) return this._fmtMap(v, f);
+    if (v === 'unknown' || v === 'unavailable' || v === 'undefined') return '—';
+    return this._fmtVal(v, f, s);
+  }
   _tpl(x) { return String(x == null ? '' : x).replace(/\{([^{}]+)\}/g, (m, k) => this._tplv(k)); }
+  _cond(line) {
+    const m = /^\s*\[([^\]]*)\]([\s\S]*)$/.exec(line);
+    if (!m) return { ok: true, text: this._tpl(line) };
+    const c = this._tpl(m[1]), t = /^(.*?)(!=|<=|>=|=|<|>)(.*)$/.exec(c);
+    if (!t) return { ok: false, text: '' };
+    const A = t[1].trim(), B = t[3].trim(), a = Number(A.replace(',', '.')), b = Number(B.replace(',', '.')), num = A !== '' && B !== '' && !isNaN(a) && !isNaN(b);
+    let ok;
+    switch (t[2]) {
+      case '=': ok = num ? a === b : A === B; break;
+      case '!=': ok = num ? a !== b : A !== B; break;
+      case '<': ok = num && a < b; break;
+      case '>': ok = num && a > b; break;
+      case '<=': ok = num && a <= b; break;
+      default: ok = num && a >= b;
+    }
+    return { ok, text: this._tpl(m[2].replace(/^ /, '')) };
+  }
+  _lines(v) { return (Array.isArray(v) ? v : typeof v === 'string' && v ? v.split('\n') : []).filter(x => typeof x === 'string'); }
+  _color(n) {
+    const m = { rouge: '#e53935', bordeaux: 'rgba(183,28,28,.9)', cramoisi: 'rgba(198,40,40,.95)', orange: 'rgba(239,108,0,.95)' };
+    n = (n || '').trim();
+    return m[n] || (/^(#|rgb)/.test(n) ? n : '');
+  }
+  _tplInfo(t) {
+    let badge = '', bbg = '';
+    for (const l of this._lines(t.badge)) { const r = this._cond(l); if (r.ok) { badge = r.text; break; } }
+    for (const l of this._lines(t.badge_rules)) { const r = this._cond(l); if (r.ok && r.text.trim()) { bbg = this._color(r.text); break; } }
+    const line = [];
+    this._lines(t.lines).forEach(l => { const r = this._cond(l); if (r.ok && r.text.trim()) line.push(r.text); });
+    return { badge, bbg, line };
+  }
   _mobile() { try { return window.matchMedia('(max-width: 767px)').matches; } catch (e) { return false; } }
   _esc(x) { return String(x == null ? '' : x).split('&').join('&amp;').split('<').join('&lt;').split('>').join('&gt;').split('"').join('&quot;').split("'").join('&#39;'); }
   _grad(k) {
@@ -635,9 +698,7 @@ class MenuTuilesCard extends HTMLElement {
   }
   _info(t) {
     const h = this._hass;
-    if (h && (t.badge || (Array.isArray(t.lines) && t.lines.length))) {
-      return { badge: this._tpl(t.badge || ''), bbg: '', line: (Array.isArray(t.lines) ? t.lines : []).map(l => this._tpl(l)).filter(Boolean) };
-    }
+    if (h && (t.badge || t.badge_rules || (Array.isArray(t.lines) && t.lines.length))) return this._tplInfo(t);
     const s = t.entity && h ? h.states[t.entity] : null;
     if (!s) return { badge: '', bbg: '', line: '' };
     const dom = t.entity.split('.')[0], a = s.attributes || {};
@@ -746,7 +807,7 @@ class MenuTuilesCardEditor extends HTMLElement {
       this._forms.push(f);
       return f;
     };
-    const L = { title: 'Titre', icon: 'Emoji ou icône (mdi:…)', subtitle: 'Sous-titre', banner_color: 'Couleur du bandeau (#rrggbb)', columns: 'Colonnes', tile_height: 'Hauteur des tuiles (px)', name: 'Nom', color: 'Dégradé', path: 'Page (sélecteur de navigation)', entity: 'Entité (version / mise à jour)', show_on: 'Affichage', start_addon: 'Add-on à démarrer (appui long)', badge: 'Pastille (texte, ex. {sensor.x|0} VA)', lines: 'Lignes de texte (une par ligne, ex. Mois {sensor.x|0} kWh)', image: 'Image (URL, sinon celle de l’entité)', no_image: 'Emoji / icône seulement (sans image)' };
+    const L = { title: 'Titre', icon: 'Emoji ou icône (mdi:…)', subtitle: 'Sous-titre', banner_color: 'Couleur du bandeau (#rrggbb)', columns: 'Colonnes', tile_height: 'Hauteur des tuiles (px)', name: 'Nom', color: 'Dégradé', path: 'Page (sélecteur de navigation)', entity: 'Entité (version / mise à jour)', show_on: 'Affichage', start_addon: 'Add-on à démarrer (appui long)', badge: 'Pastille (texte ; plusieurs lignes = première condition vraie)', badge_rules: 'Couleur de la pastille (ex. [{sensor.x} >= 90] rouge)', lines: 'Lignes de texte (une par ligne, ex. Mois {sensor.x|0} kWh)', image: 'Image (URL, sinon celle de l’entité)', no_image: 'Emoji / icône seulement (sans image)' };
     const gen = [
       { type: 'grid', name: '', schema: [{ name: 'icon', selector: { text: {} } }, { name: 'title', selector: { text: {} } }] },
       { name: 'subtitle', selector: { text: {} } },
@@ -798,7 +859,8 @@ class MenuTuilesCardEditor extends HTMLElement {
           { type: 'grid', name: '', schema: [{ name: 'icon', selector: { text: {} } }, { name: 'name', selector: { text: {} } }] },
           { name: 'path', selector: { navigation: {} } },
           { name: 'entity', selector: { entity: {} } },
-          { name: 'badge', selector: { text: {} } },
+          { name: 'badge', selector: { text: { multiline: true } } },
+          { name: 'badge_rules', selector: { text: { multiline: true } } },
           { name: 'lines', selector: { text: { multiline: true } } },
           { name: 'show_on', selector: { select: { mode: 'dropdown', options: [{ value: 'all', label: 'Partout' }, { value: 'mobile', label: 'Mobile seulement' }, { value: 'desktop', label: 'Ordinateur seulement' }] } } },
           { name: 'start_addon', selector: { text: {} } }, { name: 'image', selector: { text: {} } }, { name: 'no_image', selector: { boolean: {} } }
