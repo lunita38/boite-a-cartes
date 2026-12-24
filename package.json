@@ -1,6 +1,6 @@
 {
   "name": "boite-a-cartes",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Mes cartes Lovelace personnelles, assemblées en un seul fichier pour HACS",
   "private": true
 }

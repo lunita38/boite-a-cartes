@@ -41,7 +41,7 @@ class MenuTuilesCard extends HTMLElement {
     const h = this._hass;
     if (!h) return '';
     const o = [];
-    (this._c ? this._c.categories : []).forEach(c => (c.tools || []).forEach(t => { const i = this._info(t); o.push(i.badge + '~' + i.bbg + '~' + [].concat(i.line).join('~') + (this._c.style === 'accueil' ? '~' + this._acc(t).active + this._acc(t).state : this._c.style === 'mesure' ? '~' + this._val(t) + '~' + this._tpl(t.bar || '') + this._bad(t) : '')); }));
+    (this._c ? this._c.categories : []).forEach(c => (c.tools || []).forEach(t => { const i = this._info(t); o.push(i.badge + '~' + i.bbg + '~' + [].concat(i.line).join('~') + (this._c.style === 'bandeau' ? '~' + this._tpl(t.subtitle || '') : this._c.style === 'accueil' ? '~' + this._acc(t).active + this._acc(t).state : this._c.style === 'mesure' ? '~' + this._val(t) + '~' + this._tpl(t.bar || '') + this._bad(t) : '')); }));
     return o.join('|') + (this._mobile() ? 'm' : 'd');
   }
   /* Moteur de texte : jetons {…} puis conditions [A = B] en début de ligne.
@@ -214,6 +214,12 @@ class MenuTuilesCard extends HTMLElement {
     if (t.state_text && h) state = this._tpl(t.state_text);
     return { active, state };
   }
+  _tileBandeau(t) {
+    const H = this._raw.tile_height || 56, ic = t.icon || '';
+    const ico = ic.indexOf(':') > 0 ? `<ha-icon icon="${this._esc(ic)}" style="--mdc-icon-size:24px"></ha-icon>` : `<span style="font-size:24px;line-height:1">${this._esc(ic)}</span>`;
+    const sub = t.subtitle ? this._tpl(t.subtitle) : '';
+    return `<div data-p="${this._esc(t.path || '')}" style="cursor:pointer;box-sizing:border-box;height:${H}px;border-radius:14px;padding:0 12px;display:flex;align-items:center;gap:9px;overflow:hidden;background:${this._grad(t.gradient || t.color)};box-shadow:0 2px 6px rgba(0,0,0,.28);color:#fff;font-family:Arial,Helvetica,sans-serif;-webkit-tap-highlight-color:transparent;user-select:none">${ico}<div style="min-width:0"><div style="font-weight:800;font-size:15px;line-height:1.1">${this._esc(t.name || '')} <span style="opacity:.8">›</span></div>${sub ? `<div style="font-size:10.5px;opacity:.95;margin-top:2px">${this._esc(sub)}</div>` : ''}</div></div>`;
+  }
   _tileAccueil(t) {
     const a = this._acc(t), ac = /^(#|rgb|hsl|var\()/.test(t.accent || '') ? t.accent : '#3FA0F2', H = this._raw.tile_height || 116;
     const on = a.active;
@@ -230,14 +236,14 @@ class MenuTuilesCard extends HTMLElement {
     const c = this._c;
     const accueil = c.style === 'accueil';
     const n = Math.max(1, Math.min(8, Number((!this._mobile() && c.columns_desktop) || c.columns) || 2));
-    let html = (c.show_banner === false || ((accueil || c.style === 'mesure') && c.show_banner !== true)) ? '' : `<div style="border-radius:14px;background:${this._esc(c.banner_color || '#546e7a')};color:#fff;font-family:Arial,Helvetica,sans-serif;padding:12px 16px"><div style="font-size:20px;font-weight:700;letter-spacing:.3px">${this._esc(c.icon)} ${this._esc(c.title)}</div>${c.subtitle ? `<div style="font-size:12px;opacity:.92;margin-top:2px">${this._esc(c.subtitle)}</div>` : ''}</div>`;
+    let html = (c.show_banner === false || ((accueil || c.style === 'mesure' || c.style === 'bandeau') && c.show_banner !== true)) ? '' : `<div style="border-radius:14px;background:${this._esc(c.banner_color || '#546e7a')};color:#fff;font-family:Arial,Helvetica,sans-serif;padding:12px 16px"><div style="font-size:20px;font-weight:700;letter-spacing:.3px">${this._esc(c.icon)} ${this._esc(c.title)}</div>${c.subtitle ? `<div style="font-size:12px;opacity:.92;margin-top:2px">${this._esc(c.subtitle)}</div>` : ''}</div>`;
     if (!c.categories.length) html += '<div style="padding:16px;color:var(--secondary-text-color)">Ajoutez une catégorie dans la configuration de la carte.</div>';
     c.categories.forEach((cat, ci) => {
       const tools = (cat.tools || []).filter(t => this._visible(t));
       const grad = this._grad(cat.color), g = MT_GRAD[cat.color];
       const dot = g ? g[0] : '#546e7a';
       if (cat.name || cat.icon) html += `<div style="display:flex;align-items:center;gap:8px;margin:16px 4px 8px;color:var(--primary-text-color)"><span style="font-size:18px;line-height:1">${this._esc(cat.icon || '')}</span><span style="font-size:15px;font-weight:700;flex:1;min-width:0">${this._esc(cat.name || '')}</span><span style="background:${dot};color:#fff;border-radius:10px;padding:0 8px;font-size:11px;font-weight:700">${tools.length}</span></div>`;
-      html += `<div style="display:grid;grid-template-columns:repeat(${n}, minmax(0, 1fr));gap:8px;${cat.name || cat.icon || !html ? '' : 'margin-top:8px'}">${tools.map((t, ti) => c.style === 'mesure' ? this._tileMesure(t) : accueil ? this._tileAccueil(t) : this._tile(t, t.color ? this._grad(t.color) : grad, ci, ti)).join('')}</div>`;
+      html += `<div style="display:grid;grid-template-columns:repeat(${n}, minmax(0, 1fr));gap:8px;${cat.name || cat.icon || !html ? '' : 'margin-top:8px'}">${tools.map((t, ti) => c.style === 'bandeau' ? this._tileBandeau(t) : c.style === 'mesure' ? this._tileMesure(t) : accueil ? this._tileAccueil(t) : this._tile(t, t.color ? this._grad(t.color) : grad, ci, ti)).join('')}</div>`;
     });
     this._root.innerHTML = html;
   }
@@ -310,11 +316,11 @@ class MenuTuilesCardEditor extends HTMLElement {
     const gen = [
       { type: 'grid', name: '', schema: [{ name: 'icon', selector: { text: {} } }, { name: 'title', selector: { text: {} } }] },
       { name: 'subtitle', selector: { text: {} } },
-      ...(this._fixed ? [] : [{ name: 'style', selector: { select: { mode: 'dropdown', options: [{ value: 'parametres', label: 'Paramètres (tuiles dégradées)' }, { value: 'accueil', label: 'Accueil (tuiles à icône)' }] } } }]),
+      ...(this._fixed ? [] : [{ name: 'style', selector: { select: { mode: 'dropdown', options: [{ value: 'parametres', label: 'Paramètres (tuiles dégradées)' }, { value: 'accueil', label: 'Accueil (tuiles à icône)' }, { value: 'bandeau', label: 'Bandeau (boutons larges)' }] } } }]),
       { type: 'grid', name: '', schema: [{ name: 'columns', selector: { number: { min: 1, max: 8, mode: 'box' } } }, { name: 'columns_desktop', selector: { number: { min: 1, max: 8, mode: 'box' } } }, { name: 'tile_height', selector: { number: { min: 60, max: 200, step: 4, mode: 'box' } } }] },
       { type: 'grid', name: '', schema: [{ name: 'banner_color', selector: { text: {} } }, { name: 'show_banner', selector: { boolean: {} } }] }
     ];
-    root.appendChild(mk(gen, Object.assign({ icon: '🧰', title: 'Menu', subtitle: '', style: this._fixed || 'parametres', columns: 2, tile_height: ({ mesure: 140, accueil: 116 })[this._c.style || this._fixed] || 96, banner_color: '#546e7a', show_banner: (this._c.style || 'parametres') === 'parametres' }, this._c), L, v => { const old = this._c.style || 'parametres'; if (v.style && v.style !== old) { v.tile_height = v.style === 'accueil' ? 116 : 96; v.show_banner = v.style === 'parametres'; } this._c = Object.assign({}, this._c, v); this._emit(); if (v.style && v.style !== old) this._build(); }));
+    root.appendChild(mk(gen, Object.assign({ icon: '🧰', title: 'Menu', subtitle: '', style: this._fixed || 'parametres', columns: 2, tile_height: ({ mesure: 140, accueil: 116, bandeau: 56 })[this._c.style || this._fixed] || 96, banner_color: '#546e7a', show_banner: (this._c.style || 'parametres') === 'parametres' }, this._c), L, v => { const old = this._c.style || 'parametres'; if (v.style && v.style !== old) { v.tile_height = ({ accueil: 116, bandeau: 56 })[v.style] || 96; v.show_banner = v.style === 'parametres'; } this._c = Object.assign({}, this._c, v); this._emit(); if (v.style && v.style !== old) this._build(); }));
     const colorOpts = Object.keys(MT_GRAD).map(k => ({ value: k, label: MT_GRAD[k][2] }));
     this._cats().forEach((cat, ci) => {
       const key = 'c' + ci;
@@ -357,7 +363,14 @@ class MenuTuilesCardEditor extends HTMLElement {
         tb.appendChild(ts);
         const accStyle = this._c.style === 'accueil';
         const mesStyle = this._c.style === 'mesure';
-        const tsch = mesStyle ? [
+        const banStyle = this._c.style === 'bandeau';
+        const tsch = banStyle ? [
+          { type: 'grid', name: '', schema: [{ name: 'icon', selector: { text: {} } }, { name: 'name', selector: { text: {} } }] },
+          { name: 'path', selector: { text: {} } },
+          { name: 'gradient', selector: { text: {} } },
+          { name: 'subtitle', selector: { text: {} } },
+          { name: 'show_if', selector: { text: {} } }
+        ] : mesStyle ? [
           { type: 'grid', name: '', schema: [{ name: 'icon', selector: { text: {} } }, { name: 'name', selector: { text: {} } }] },
           { name: 'path', selector: { navigation: {} } },
           { name: 'entity', selector: { entity: {} } },
