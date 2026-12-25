@@ -10,7 +10,7 @@ Mes cartes Lovelace personnelles, regroupées dans un seul fichier pour HACS.
 ## Cartes
 `selecteur-etat-card`, `menu-tuiles-card`, `journal-changes-card`, `trace-automation-card`, `pastilles-alerte-card`, `cpap-synthese-card`.
 
-## Dernière version : 1.2.3
+## Dernière version : 1.2.4
 tuile-card : fiche d'entité au toucher, action au maintien, fond neutre. Voir le [CHANGELOG](CHANGELOG.md).
 
 ## Modifier une carte
