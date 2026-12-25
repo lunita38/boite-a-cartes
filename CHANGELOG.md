@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.0
+
+`cpap-synthese-card` : correction de la frise. Quand le téléphone reste « écran allumé » toute la nuit, la nuit entière apparaissait hachurée alors que la CPAP indiquait 7 h 51 d'utilisation. La durée des interruptions mesurée par la CPAP (plage de la nuit moins utilisation) fait maintenant référence : sans interruption, aucune zone hachurée ; si l'écran allumé dépasse nettement cet écart, il est ignoré pour placer la pause.
+
 ## 1.2.3
 
 `tuile-card` et tuiles du menu : le toucher peut ouvrir la fiche de l'entité (`tap_more_info`), une action peut se lancer au maintien (`hold_action`) et le bandeau a un fond neutre gris au texte centré (`neutral`).
@@ -26,6 +30,8 @@
 - Compteurs `{count:…}`, `{maj:…}`, `{last:automation|…}`, `{lowest:…}`.
 - Conditions `[A = B]` en début de ligne, couleur de pastille par règles, dégradé par tuile, condition d'affichage `show_if`, catégorie sans titre.
 - Rien ne change pour les menus existants.
+
+Nouvelle option `verrou` (capteur « device_locked » du téléphone) : seul un écran allumé ET déverrouillé compte comme une pause. L'écran externe d'un téléphone pliant qui s'allume la nuit en charge est ainsi ignoré.
 
 ## 1.0.3
 
