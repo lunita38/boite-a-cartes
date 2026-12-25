@@ -1,5 +1,9 @@
 # Changelog
 
+## À venir
+
+`cpap-synthese-card` : correction de la frise. Quand le téléphone reste « écran allumé » toute la nuit, la nuit entière apparaissait hachurée alors que la CPAP indiquait 7 h 51 d'utilisation. La durée des interruptions mesurée par la CPAP (plage de la nuit moins utilisation) fait maintenant référence : sans interruption, aucune zone hachurée ; si l'écran allumé dépasse nettement cet écart, il est ignoré pour placer la pause.
+
 ## 1.2.3
 
 `tuile-card` et tuiles du menu : le toucher peut ouvrir la fiche de l'entité (`tap_more_info`), une action peut se lancer au maintien (`hold_action`) et le bandeau a un fond neutre gris au texte centré (`neutral`).

@@ -118,15 +118,24 @@ class CpapSyntheseCard extends HTMLElement {
     let frise = '';
     if (d.debut && d.fin) {
       const T = d.fin - d.debut;
-      const seg = d.pauses.map(([a, b]) => `<div class="hach" style="left:${(a - d.debut) / T * 100}%;width:${(b - a) / T * 100}%"></div>`).join('');
-      const tot = d.pauses.reduce((s, [a, b]) => s + (b - a), 0) / 3.6e6;
+      // La CPAP est la référence : l'écart (plage − utilisation) donne la durée réelle des interruptions.
+      // Les périodes d'écran allumé ne servent qu'à les placer, et seulement si elles sont cohérentes avec cet écart.
       const ecart = usage != null ? Math.max(0, T / 3.6e6 - usage) : null;
-      const lib = d.pauses.length
-        ? d.pauses.map(([a, b]) => `📱 écran allumé ${cpapHeure(new Date(a))} → ${cpapHeure(new Date(b))}`).join('<br>')
-        : (d.ecran ? 'Aucune pause détectée' : '');
-      const note = d.pauses.length
+      const brut = d.pauses, totBrut = brut.reduce((x, [u, v]) => x + (v - u), 0) / 3.6e6;
+      let pauses = brut, incoherent = false;
+      if (ecart != null) {
+        if (ecart * 60 < c.seuil_pause) pauses = [];
+        else if (totBrut > ecart * 1.5 + 0.25) { pauses = []; incoherent = true; }
+      }
+      d.pausesRetenues = pauses;
+      const seg = pauses.map(([u, v]) => `<div class="hach" style="left:${(u - d.debut) / T * 100}%;width:${(v - u) / T * 100}%"></div>`).join('');
+      const tot = pauses.reduce((x, [u, v]) => x + (v - u), 0) / 3.6e6;
+      const lib = pauses.length
+        ? pauses.map(([u, v]) => `📱 écran allumé ${cpapHeure(new Date(u))} → ${cpapHeure(new Date(v))}`).join('<br>')
+        : (incoherent ? 'Écran allumé toute la nuit : pause non située' : (d.ecran ? 'Aucune pause' : ''));
+      const note = pauses.length
         ? `Trou estimé : ${cpapHM(tot)} d'écran${ecart != null ? ` (écart mesuré par la CPAP : ${cpapHM(ecart)})` : ''}`
-        : (ecart != null && ecart > 0.1 ? `Interruptions : ${cpapHM(ecart)} (écart entre la plage et l'utilisation)` : '');
+        : (ecart != null && ecart * 60 >= c.seuil_pause ? `Interruptions : ${cpapHM(ecart)} (écart entre la plage et l'utilisation)` : '');
       frise = `<div class="c"><h2>Nuit · ${cpapHeure(d.debut)} → ${cpapHeure(d.fin)} <span class="pill">${cpapHM(usage)}</span></h2>
         <div class="frise"><div class="plein"></div>${seg}</div>
         <div class="lab ends"><span>${cpapHeure(d.debut)}</span><span>${lib}</span><span>${cpapHeure(d.fin)}</span></div>
@@ -138,7 +147,7 @@ class CpapSyntheseCard extends HTMLElement {
     const on = val('mask_on_off');
     const tuile = (g, lib, v, sous, em, n) => `<div class="tile${hach(n)}" style="background:linear-gradient(135deg,${g})"><small>${lib}</small><b>${v}</b><small>${sous}</small><em>${em}</em></div>`;
     const tuiles = `<div class="grille">
-      ${tuile('#43a047,#2e7d32', 'Utilisation', cpapHM(usage), d.pauses.length ? 'sans la pause' : 'cette nuit', '⏱', 'usage')}
+      ${tuile('#43a047,#2e7d32', 'Utilisation', cpapHM(usage), (d.pausesRetenues || []).length ? 'sans la pause' : 'cette nuit', '⏱', 'usage')}
       ${tuile('#1e88e5,#1565c0', 'IAH', cpapDec(val('ahi')), detailIah, '🫁', 'ahi')}
       ${tuile('#8e24aa,#6a1b9a', 'Fuites masque', cpapDec(val('mask_leak')), `L/min · score ${val('leak_score') ?? '–'}/${CPAP_MAX.leak}`, '💨', 'mask_leak')}
       ${tuile('#fb8c00,#ef6c00', 'Observance 30 j', val('compliance_30_days') == null ? '–' : `${Math.round(val('compliance_30_days'))} %`, on == null ? '' : `pose/retrait ×${Math.round(on)}`, '📅', 'compliance_30_days')}
