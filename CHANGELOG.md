@@ -31,6 +31,8 @@
 - Conditions `[A = B]` en début de ligne, couleur de pastille par règles, dégradé par tuile, condition d'affichage `show_if`, catégorie sans titre.
 - Rien ne change pour les menus existants.
 
+Nouvelle option `verrou` (capteur « device_locked » du téléphone) : seul un écran allumé ET déverrouillé compte comme une pause. L'écran externe d'un téléphone pliant qui s'allume la nuit en charge est ainsi ignoré.
+
 ## 1.0.3
 
 `cpap-synthese-card` : indices d'apnées et d'hypopnées affichés sous l'IAH (options `apnee` et `hypopnee`, capteurs de l'ancienne intégration resmed_myair, facultatifs).

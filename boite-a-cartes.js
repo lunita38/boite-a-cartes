@@ -43,7 +43,7 @@ class CpapSyntheseCard extends HTMLElement {
   set hass(h) {
     this._hass = h;
     if (!this._c) return;
-    const sig = this._ids().concat([this._c.apnee, this._c.hypopnee]).map((i) => (h.states[i] || {}).state).join('|');
+    const sig = this._ids().concat([this._c.apnee, this._c.hypopnee, this._c.verrou]).map((i) => (h.states[i] || {}).state).join('|');
     if (sig !== this._sig) { this._sig = sig; this._maj(); }
   }
   _suffixe() { return this._c.entity.replace(/^sensor\.ahi/, ''); }
@@ -76,13 +76,20 @@ class CpapSyntheseCard extends HTMLElement {
       if (c.ecran && h.states[c.ecran]) {
         d.ecran = true;
         try {
-          const r = await h.callWS({ type: 'history/history_during_period', start_time: new Date(d.debut.getTime() - 864e5).toISOString(), end_time: d.fin.toISOString(), entity_ids: [c.ecran], minimal_response: true, no_attributes: true });
-          const ev = (r[c.ecran] || []).map((x) => ({ t: x.lu ? x.lu * 1000 : Date.parse(x.last_updated), s: x.s != null ? x.s : x.state })).sort((a, b) => a.t - b.t);
-          let on = null;
+          // « Utilisation réelle » = écran allumé ET téléphone déverrouillé (l'écran externe d'un pliant
+          // peut s'allumer la nuit, en charge, pour afficher l'heure : il reste alors verrouillé).
+          const ids = [c.ecran].concat(c.verrou && h.states[c.verrou] ? [c.verrou] : []);
+          const r = await h.callWS({ type: 'history/history_during_period', start_time: new Date(d.debut.getTime() - 864e5).toISOString(), end_time: d.fin.toISOString(), entity_ids: ids, minimal_response: true, no_attributes: true });
+          const ev = [];
+          ids.forEach((id) => (r[id] || []).forEach((x) => ev.push({ id, t: x.lu ? x.lu * 1000 : Date.parse(x.last_updated), s: x.s != null ? x.s : x.state })));
+          ev.sort((x, y) => x.t - y.t);
+          let allume = false, verrouille = false, on = null;
           const seg = [];
           ev.forEach((x) => {
-            if (x.s === 'on' && on == null) on = x.t;
-            if (x.s !== 'on' && on != null) { seg.push([on, x.t]); on = null; }
+            if (x.id === c.ecran) allume = x.s === 'on'; else verrouille = x.s === 'on';
+            const actif = allume && !verrouille;
+            if (actif && on == null) on = x.t;
+            if (!actif && on != null) { seg.push([on, x.t]); on = null; }
           });
           if (on != null) seg.push([on, d.fin.getTime()]);
           seg.forEach(([a, b]) => {
@@ -239,11 +246,12 @@ class CpapSyntheseCardEditor extends HTMLElement {
     if (!this._hass || !this._c) return;
     if (!this._f) {
       this._f = document.createElement('ha-form');
-      const L = { entity: 'Capteur AHI de la CPAP (les autres sont retrouvés tout seuls)', apnee: "Indice d'apnées (facultatif, ancienne intégration resmed_myair)", hypopnee: "Indice d'hypopnées (facultatif, ancienne intégration resmed_myair)", ecran: "Écran du téléphone (capteur « interactif », facultatif : place les pauses sur la frise)", title: 'Titre', seuil_pause: 'Pause = écran allumé au moins (minutes)', cible_h: 'Cible de durée par nuit (heures)', graphique: 'Afficher le graphique des nuits', nb_nuits: "Nombre de nuits d'historique", plie_historique: 'Historique des nuits replié', plie_detail: 'Détail du score replié', plie_chambre: 'Chambre repliée', plie_fraicheur: 'Fraîcheur du capteur repliée' };
+      const L = { entity: 'Capteur AHI de la CPAP (les autres sont retrouvés tout seuls)', verrou: "Verrouillage du téléphone (capteur « device_locked », facultatif mais conseillé : ignore l'écran externe qui s'allume en charge)", apnee: "Indice d'apnées (facultatif, ancienne intégration resmed_myair)", hypopnee: "Indice d'hypopnées (facultatif, ancienne intégration resmed_myair)", ecran: "Écran du téléphone (capteur « interactif », facultatif : place les pauses sur la frise)", title: 'Titre', seuil_pause: 'Pause = écran allumé au moins (minutes)', cible_h: 'Cible de durée par nuit (heures)', graphique: 'Afficher le graphique des nuits', nb_nuits: "Nombre de nuits d'historique", plie_historique: 'Historique des nuits replié', plie_detail: 'Détail du score replié', plie_chambre: 'Chambre repliée', plie_fraicheur: 'Fraîcheur du capteur repliée' };
       this._f.computeLabel = (s) => L[s.name] || s.name;
       this._f.schema = [
         { name: 'entity', selector: { entity: { domain: 'sensor' } } },
         { name: 'ecran', selector: { entity: { domain: 'binary_sensor' } } },
+        { name: 'verrou', selector: { entity: { domain: 'binary_sensor' } } },
         { name: 'apnee', selector: { entity: { domain: 'sensor' } } },
         { name: 'hypopnee', selector: { entity: { domain: 'sensor' } } },
         { name: 'title', selector: { text: {} } },
