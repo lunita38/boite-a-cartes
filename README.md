@@ -8,7 +8,7 @@ Mes cartes Lovelace personnelles, regroupées dans un seul fichier pour HACS.
 3. La ressource à déclarer est `/local/community/boite-a-cartes/boite-a-cartes.js` (type module).
 
 ## Cartes
-`selecteur-etat-card`, `menu-tuiles-card`, `journal-changes-card`, `trace-automation-card`, `pastilles-alerte-card`, `cpap-synthese-card`.
+`selecteur-etat-card`, `menu-tuiles-card`, `journal-changes-card`, `trace-automation-card`, `pastilles-alerte-card`, `cpap-synthese-card`, `transmission-card`, `audiobookshelf-card`, `seerr-card`.
 
 ## Dernière version : 1.2.4
 cpap-synthese-card : la frise ignore l'écran externe du téléphone (option verrou) et se fie à l'écart mesuré par la CPAP. Voir le [CHANGELOG](CHANGELOG.md).

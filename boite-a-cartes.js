@@ -1,6 +1,179 @@
 /* boite-a-cartes 1.2.4 — fichier généré par scripts/build.sh, ne pas modifier à la main */
 window.BOITE_A_CARTES_VERSION = "1.2.4";
 
+/* ===== audiobookshelf-card.js ===== */
+(() => {
+/*
+ * audiobookshelf-card — écoute, bibliothèques et serveur Audiobookshelf (intégration audiobookshelf_plus).
+ * Tout est retrouvé à partir du lecteur de l'utilisateur (ex. media_player.audiobookshelf_plus_luna) :
+ * le suffixe donne les capteurs d'écoute, les capteurs « items_* » donnent les bibliothèques.
+ * Actions : reprendre l'écoute sur une enceinte, scanner une bibliothèque, année en revue,
+ * effacer la progression du dernier élément (avec confirmation).
+ */
+const ABS_DEFAUTS = { title: 'Audiobookshelf', plie_biblios: false, plie_annee: true, plie_serveur: true };
+const absOk = (s) => s && s.state !== 'unavailable' && s.state !== 'unknown';
+const absN = (s, d = 1) => { const n = parseFloat(s && s.state); return isNaN(n) ? '–' : n.toFixed(d).replace('.', ','); };
+const absH = (s) => { const n = parseFloat(s && s.state); if (isNaN(n)) return '–'; if (n < 1) return `${Math.round(n * 60)} min`; return `${n.toFixed(n < 10 ? 1 : 0).replace('.', ',')} h`; };
+const absHM = (sec) => { const m = Math.round((sec || 0) / 60); return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}` : `${m} min`; };
+const absEsc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+class AudiobookshelfCard extends HTMLElement {
+  static getConfigElement() { return document.createElement('audiobookshelf-card-editor'); }
+  static getStubConfig(hass) {
+    const e = Object.keys((hass && hass.states) || {}).find((k) => /^media_player\.audiobookshelf/.test(k));
+    return { entity: e || 'media_player.audiobookshelf_plus_luna' };
+  }
+  setConfig(config) {
+    if (!config || !config.entity) throw new Error("Choisis le lecteur Audiobookshelf de l'utilisateur (entity).");
+    this._c = Object.assign({}, ABS_DEFAUTS, config);
+    this._open = this._open || { biblios: !this._c.plie_biblios, annee: !this._c.plie_annee, serveur: !this._c.plie_serveur };
+    this._confirm = null;
+    if (!this.shadowRoot) { this.attachShadow({ mode: 'open' }); this.shadowRoot.addEventListener('click', (e) => this._clic(e)); }
+    if (this._hass) this._maj();
+  }
+  getCardSize() { return 7; }
+  set hass(h) {
+    this._hass = h;
+    if (!this._c) return;
+    if (!this._annee1 && this._open.annee) { this._annee1 = true; this._chargeAnnee(); }
+    const ids = this._ids();
+    const sig = ids.map((i) => { const s = h.states[i]; return s ? s.state + (i === this._c.entity ? JSON.stringify(s.attributes.last_position) + s.attributes.last_title : '') : ''; }).join('|');
+    if (sig !== this._sig) { this._sig = sig; this._maj(); }
+  }
+  _suffixe() { return this._c.entity.replace(/^media_player\./, ''); }
+  _serveur() { return this._c.serveur || this._suffixe().replace(/_[^_]+$/, ''); }
+  _biblios() {
+    const S = this._hass.states;
+    return Object.keys(S).filter((k) => /^sensor\.items_/.test(k) && S[k].attributes.friendly_name && /Items$/.test(S[k].attributes.friendly_name)).map((k) => {
+      const slug = k.replace('sensor.items_', '');
+      return { slug, nom: S[k].attributes.friendly_name.replace(/ Items$/, ''), items: S[k] };
+    });
+  }
+  _ids() {
+    const sf = this._suffixe(), sv = this._serveur();
+    const l = [this._c.entity, `sensor.users_online_${sv}`, `sensor.listening_now_${sv}`, `update.server_${sv}`];
+    ['today', 'this_week', 'this_month', 'this_year', 'all_time'].forEach((p) => l.push(`sensor.listening_${p}_${sf}`));
+    this._biblios().forEach((b) => {
+      ['items', 'duration', 'size', 'issues', 'last_scan'].forEach((n) => l.push(`sensor.${n}_${b.slug}`));
+      l.push(`binary_sensor.scanning_${b.slug}`);
+    });
+    return l;
+  }
+  _s(id) { return this._hass.states[id]; }
+
+  async _clic(e) {
+    const el = e.composedPath().find((n) => n.dataset && n.dataset.a);
+    if (!el) return;
+    const a = el.dataset.a, h = this._hass;
+    if (a === 'fold') { this._open[el.dataset.k] = !this._open[el.dataset.k]; this._maj(); if (el.dataset.k === 'annee' && this._open.annee && !this._annee) this._chargeAnnee(); }
+    else if (a === 'enceinte') { this._enceinte = el.dataset.id; this._maj(); }
+    else if (a === 'reprendre') {
+      const cible = this._enceinte || (this._c.enceintes || [])[0] || this._c.enceinte;
+      if (!cible) { this._msg = 'Choisis une enceinte.'; this._maj(); return; }
+      try { await h.callService('audiobookshelf_plus', 'continue_listening', { entity_id: cible }); this._msg = 'Lecture lancée ✓'; } catch (err) { this._msg = 'Échec : ' + (err.message || err); }
+      this._maj(); setTimeout(() => { this._msg = null; this._maj(); }, 2500);
+    } else if (a === 'scan') h.callService('button', 'press', { entity_id: el.dataset.id });
+    else if (a === 'efface') {
+      if (this._confirm !== 'efface') { this._confirm = 'efface'; this._maj(); clearTimeout(this._tc); this._tc = setTimeout(() => { this._confirm = null; this._maj(); }, 5000); return; }
+      this._confirm = null;
+      const m = /\/cover\/[^/]+\/([^/?]+)/.exec((this._s(this._c.entity).attributes.last_cover) || '');
+      if (m) { await h.callService('audiobookshelf_plus', 'remove_progress', { item_id: m[1] }); this._msg = 'Progression effacée ✓'; setTimeout(() => { this._msg = null; this._maj(); }, 2500); }
+      this._maj();
+    }
+  }
+  async _chargeAnnee() {
+    try {
+      const r = await this._hass.callWS({ type: 'call_service', domain: 'audiobookshelf_plus', service: 'get_year_in_review', service_data: {}, return_response: true });
+      this._annee = r.response; this._anneeErr = null;
+    } catch (e) { this._anneeErr = 'Lecture impossible : ' + (e.message || e); }
+    this._maj();
+  }
+
+  _maj() {
+    if (!this._hass || !this._c) return;
+    const h = this._hass, sf = this._suffixe(), sv = this._serveur();
+    const lec = this._s(this._c.entity);
+    if (!absOk(lec) && !lec) { this.shadowRoot.innerHTML = `<style>${ABS_CSS}</style><ha-card><div class="hd"><span class="e">🎧</span>${absEsc(this._c.title)}</div><div class="in"><div class="hach zone">Lecteur introuvable : ${absEsc(this._c.entity)}</div></div></ha-card>`; return; }
+    const at = (lec && lec.attributes) || {};
+    const enligne = this._s(`sensor.users_online_${sv}`);
+    const enceintes = (this._c.enceintes && this._c.enceintes.length ? this._c.enceintes : (this._c.enceinte ? [this._c.enceinte] : []));
+    const cur = this._enceinte || enceintes[0];
+    const chips = enceintes.length > 1 ? `<div class="chips">${enceintes.map((id) => `<span class="chip ${id === cur ? 'on' : ''}" data-a="enceinte" data-id="${id}">🔈 ${absEsc((h.states[id] && h.states[id].attributes.friendly_name) || id)}</span>`).join('')}</div>` : '';
+    const nomCur = cur ? ((h.states[cur] && h.states[cur].attributes.friendly_name) || cur) : null;
+    const pct = at.last_duration ? Math.min(100, (at.last_position / at.last_duration) * 100) : 0;
+    const reprise = at.last_title ? `<div class="in"><div class="row0"><div class="cov">${at.last_cover ? `<img src="${absEsc(at.last_cover)}" onerror="this.remove()">` : '🎧'}</div><div style="flex:1;min-width:0"><b class="nom">${absEsc(at.last_title)}</b><div class="sm">${absEsc(at.last_author || '')}</div><div class="bar"><i style="width:${pct.toFixed(1)}%"></i></div><div class="sm">${absHM(at.last_position)} / ${absHM(at.last_duration)}</div></div></div>
+${chips}<div class="acts"><span class="btn" data-a="reprendre">▶ Reprendre${nomCur ? ' · ' + absEsc(nomCur) : ''}</span><span class="btn o ${this._confirm === 'efface' ? 'bad' : ''}" data-a="efface">${this._confirm === 'efface' ? 'Confirmer ?' : '🗑 Effacer la progression'}</span></div>${this._msg ? `<div class="sm ok">${absEsc(this._msg)}</div>` : ''}</div>` : '<div class="in"><div class="sm">Rien écouté récemment.</div></div>';
+    const t = (v, l, c = '') => `<div class="t ${c}"><b>${v}</b><span>${l}</span></div>`;
+    const stats = `<div class="in"><div class="grid">${t(absH(this._s(`sensor.listening_today_${sf}`)), 'Aujourd’hui')}${t(absH(this._s(`sensor.listening_this_week_${sf}`)), 'Semaine')}${t(absH(this._s(`sensor.listening_this_year_${sf}`)), 'Année', 'pri')}</div></div>`;
+    const bib = this._biblios().map((b) => {
+      const S = (n) => this._s(`sensor.${n}_${b.slug}`), sc = this._s(`binary_sensor.scanning_${b.slug}`), btn = `button.scan_library_${b.slug}`;
+      const ls = S('last_scan'), d = ls && ls.state && ls.state.length > 8 ? new Date(ls.state).toLocaleDateString('fr-FR') : '–';
+      const pb = S('issues') && parseFloat(S('issues').state) > 0;
+      return `<div class="row"><div style="flex:1;min-width:0"><b>${absEsc(b.nom)}</b> ${sc && sc.state === 'on' ? '<span class="pill w">scan en cours</span>' : ''}${pb ? `<span class="pill b">${absN(S('issues'), 0)} problème(s)</span>` : ''}<div class="sm">${absN(S('items'), 0)} élément(s) · ${absH(S('duration'))} · ${absN(S('size'), 1)} Go</div><div class="sm">Dernier scan : ${d}</div></div><span class="btn o" data-a="scan" data-id="${btn}">⟳ Scanner</span></div>`;
+    }).join('') || '<div class="sm">Aucune bibliothèque trouvée.</div>';
+    const A = this._annee;
+    const annee = this._anneeErr ? `<div class="sm">${absEsc(this._anneeErr)}</div>` : !A ? '<div class="sm">Chargement…</div>' : `<div class="grid">${t(A.books_finished, 'Livres finis', 'ok')}${t(A.sessions, 'Sessions')}${t(`${Math.round(A.hours)} h`, 'Écoutées', 'pri')}</div><div class="sp"></div><div class="sm">Livres ${Math.round(A.book_hours)} h · Podcasts ${Math.round(A.podcast_hours)} h${A.top_month ? ` · mois record : ${absEsc(A.top_month.name)} (${Math.round(A.top_month.hours)} h)` : ''}</div>${A.top_authors && A.top_authors.length ? `<div class="sm">Auteurs : ${A.top_authors.slice(0, 3).map((x) => absEsc(x.name || x)).join(', ')}</div>` : ''}`;
+    const up = this._s(`update.server_${sv}`);
+    const serveur = `<div class="sm">Version ${absEsc((up && up.attributes.installed_version) || '–')} ${up && up.state === 'on' ? `<span class="pill w">mise à jour ${absEsc(up.attributes.latest_version)}</span>` : '<span class="pill">à jour</span>'}</div><div class="sm">${absN(this._s(`sensor.users_online_${sv}`), 0)} en ligne · ${absN(this._s(`sensor.listening_now_${sv}`), 0)} écoute(nt) maintenant</div>`;
+    const fold = (k, e, ti, inner) => `<div class="sec"><div class="hd s" data-a="fold" data-k="${k}"><span class="e">${e}</span>${ti}<span class="chev">${this._open[k] ? '▾' : '▸'}</span></div>${this._open[k] ? `<div class="in">${inner}</div>` : ''}</div>`;
+    this.shadowRoot.innerHTML = `<style>${ABS_CSS}</style><ha-card><div class="hd"><span class="e">🎧</span>${absEsc(this._c.title)}<span class="r">${enligne && absN(enligne, 0) !== '0' ? `<span class="pill">${absN(enligne, 0)} en ligne</span>` : ''}</span></div>${reprise}${stats}${fold('biblios', '📚', 'Bibliothèques', bib)}${fold('annee', '🏆', 'Année en revue', annee)}${fold('serveur', '🖥️', 'Serveur', serveur)}</ha-card>`;
+  }
+}
+const ABS_CSS = `
+:host{display:block}ha-card{overflow:hidden;border-radius:10px;box-shadow:none;border:1px solid var(--divider-color)}
+.hd{display:flex;align-items:center;gap:8px;padding:10px 12px;font-weight:800;font-size:15px}.hd.s{font-size:13px;cursor:pointer;border-top:1px solid var(--divider-color)}
+.hd .r{margin-left:auto}.e{font-size:18px}.chev{margin-left:auto;color:var(--secondary-text-color)}
+.in{padding:0 12px 12px}.sp{height:6px}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.t{border:1px solid var(--divider-color);border-radius:8px;padding:7px 4px;text-align:center;min-width:0}
+.t b{display:block;font-size:16px;font-weight:800}.t span{font-size:11px;color:var(--secondary-text-color);font-weight:600}
+.t.pri b{color:var(--primary-color)}.t.ok b{color:var(--success-color,#43a047)}
+.pill{display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:800;background:color-mix(in srgb,var(--success-color,#43a047) 18%,transparent);color:var(--success-color,#43a047)}
+.pill.w{background:color-mix(in srgb,var(--warning-color,#fb8c00) 18%,transparent);color:var(--warning-color,#fb8c00)}.pill.b{background:color-mix(in srgb,var(--error-color,#e53935) 18%,transparent);color:var(--error-color,#e53935)}
+.row0{display:flex;gap:10px;align-items:center;margin-bottom:8px}.row{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--divider-color);font-size:13px}.row:first-child{border-top:0}
+.cov{width:56px;height:56px;border-radius:8px;overflow:hidden;flex:none;display:flex;align-items:center;justify-content:center;font-size:22px;background:linear-gradient(135deg,color-mix(in srgb,var(--primary-color) 40%,transparent),color-mix(in srgb,var(--warning-color,#fb8c00) 35%,transparent))}.cov img{width:100%;height:100%;object-fit:cover}
+.nom{display:block;word-break:break-word;font-size:13px}.sm{font-size:11px;color:var(--secondary-text-color);font-weight:600}.sm.ok{color:var(--success-color,#43a047);margin-top:6px}
+.bar{height:6px;border-radius:3px;background:var(--divider-color);overflow:hidden;margin:5px 0}.bar i{display:block;height:100%;background:var(--primary-color)}
+.acts{display:flex;flex-wrap:wrap;gap:6px}.chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.chip{padding:6px 10px;border-radius:14px;border:1px solid var(--divider-color);font-size:12px;font-weight:700;cursor:pointer}.chip.on{border-color:var(--primary-color);color:var(--primary-color);background:color-mix(in srgb,var(--primary-color) 14%,transparent)}
+.btn{display:inline-block;padding:7px 12px;border-radius:8px;background:var(--primary-color);color:var(--text-primary-color,#fff);font-weight:800;font-size:12px;cursor:pointer;text-align:center}
+.btn.o{background:none;border:1px solid var(--divider-color);color:var(--primary-text-color)}.btn.bad{border-color:var(--error-color,#e53935);color:var(--error-color,#e53935)}
+.hach{background:repeating-linear-gradient(135deg,transparent 0 6px,color-mix(in srgb,var(--secondary-text-color) 28%,transparent) 6px 8px);color:var(--secondary-text-color)}.zone{border:1px dashed var(--divider-color);border-radius:8px;padding:14px;text-align:center;margin:0 12px 12px}
+`;
+customElements.define('audiobookshelf-card', AudiobookshelfCard);
+
+class AudiobookshelfCardEditor extends HTMLElement {
+  setConfig(config) { this._c = config; this._rendre(); }
+  set hass(h) { this._hass = h; if (this._f) this._f.hass = h; else this._rendre(); }
+  _rendre() {
+    if (!this._hass || !this._c) return;
+    if (!this._f) {
+      this._f = document.createElement('ha-form');
+      const L = { entity: "Lecteur Audiobookshelf de l'utilisateur (les capteurs en sont déduits)", enceintes: 'Enceintes pour « Reprendre » (la première est celle par défaut)', title: 'Titre', plie_biblios: 'Bibliothèques repliées', plie_annee: 'Année en revue repliée', plie_serveur: 'Serveur replié' };
+      this._f.computeLabel = (s) => L[s.name] || s.name;
+      this._f.schema = [
+        { name: 'entity', selector: { entity: { domain: 'media_player', integration: 'audiobookshelf_plus' } } },
+        { name: 'enceintes', selector: { entity: { domain: 'media_player', multiple: true } } },
+        { name: 'title', selector: { text: {} } },
+        { name: 'plie_biblios', selector: { boolean: {} } }, { name: 'plie_annee', selector: { boolean: {} } }, { name: 'plie_serveur', selector: { boolean: {} } },
+      ];
+      this._f.addEventListener('value-changed', (e) => {
+        const cfg = Object.assign({ type: this._c.type }, e.detail.value);
+        Object.keys(cfg).forEach((k) => (cfg[k] === '' || cfg[k] == null || (Array.isArray(cfg[k]) && !cfg[k].length)) && delete cfg[k]);
+        this._c = cfg;
+        this.dispatchEvent(new CustomEvent('config-changed', { detail: { config: cfg }, bubbles: true, composed: true }));
+      });
+      this.appendChild(this._f);
+    }
+    this._f.hass = this._hass;
+    this._f.data = Object.assign({}, ABS_DEFAUTS, this._c);
+  }
+}
+customElements.define('audiobookshelf-card-editor', AudiobookshelfCardEditor);
+window.customCards = window.customCards || [];
+window.customCards.push({ type: 'audiobookshelf-card', name: 'Audiobookshelf', description: 'Reprise d’écoute, statistiques, bibliothèques, année en revue et serveur', preview: false });
+
+})();
+
 /* ===== cpap-synthese-card.js ===== */
 (() => {
 /*
@@ -1396,6 +1569,211 @@ window.customCards.push({
 
 })();
 
+/* ===== seerr-card.js ===== */
+(() => {
+/*
+ * seerr-card — demandes Seerr/Overseerr avec leur VRAI statut, recherche et demande de média.
+ * Passe par l'API de Seerr (commandes REST `rest_command.seerr_get` et `rest_command.seerr_demande`
+ * à déclarer dans configuration.yaml, clé API dans secrets.yaml), car le service get_requests de
+ * l'intégration plante sur certaines séries. Les compteurs de secours viennent des capteurs de l'intégration.
+ * Statut d'un média Seerr : 2 en attente, 3 en cours, 4 partiel, 5 disponible, 6 supprimé.
+ */
+const SRR_DEFAUTS = { title: 'Seerr', plie_demandes: false, plie_recherche: true, commande_lecture: 'rest_command.seerr_get', commande_demande: 'rest_command.seerr_demande', max_demandes: 100 };
+const SRR_IMG = 'https://image.tmdb.org/t/p/w92';
+const srrEsc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+// statut affiché d'une demande : { cle, libelle, classe }
+function srrStatut(r) {
+  if (r.status === 3) return { cle: 'refusee', l: 'Refusée', c: 'b' };
+  const m = r.media && r.media.status;
+  if (m === 5) return { cle: 'dispo', l: 'Disponible', c: '' };
+  if (m === 4) return { cle: 'dispo', l: 'Partiel', c: 'w' };
+  if (m === 6) return { cle: 'supprime', l: 'Supprimé', c: 'b' };
+  if (m === 3) return { cle: 'cours', l: 'En cours', c: 'p' };
+  if (m === 2 || r.status === 1) return { cle: 'attente', l: 'En attente', c: 'w' };
+  return { cle: 'inconnu', l: 'Inconnu', c: 'g' };
+}
+const SRR_FILTRES = [['toutes', 'Toutes'], ['cours', 'En cours'], ['attente', 'En attente'], ['dispo', 'Disponibles'], ['supprime', 'Supprimées']];
+
+class SeerrCard extends HTMLElement {
+  static getConfigElement() { return document.createElement('seerr-card-editor'); }
+  static getStubConfig() { return { title: 'Seerr' }; }
+  setConfig(config) {
+    this._c = Object.assign({}, SRR_DEFAUTS, config || {});
+    this._open = this._open || { demandes: !this._c.plie_demandes, recherche: !this._c.plie_recherche };
+    this._filtre = this._filtre || 'cours';
+    this._titres = this._titres || this._lireCache();
+    if (!this.shadowRoot) { this.attachShadow({ mode: 'open' }); this.shadowRoot.addEventListener('click', (e) => this._clic(e)); this.shadowRoot.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.name === 'q') this._chercher(); }); }
+    if (this._hass) this._maj();
+  }
+  getCardSize() { return 8; }
+  set hass(h) {
+    this._hass = h;
+    if (!this._c) return;
+    if (!this._lance) { this._lance = true; this._charge(); }
+    const sig = ['total_requests', 'movie_requests', 'tv_requests', 'pending_requests', 'processing_requests', 'available_requests', 'total_issues'].map((n) => (h.states[`sensor.seerr_${n}`] || {}).state).join(',');
+    if (sig !== this._sig) { this._sig = sig; if (this._sig0) this._charge(); this._sig0 = true; this._maj(); }
+  }
+  _lireCache() { try { return JSON.parse(localStorage.getItem('boite-seerr-titres') || '{}'); } catch (e) { return {}; } }
+  _ecrireCache() { try { localStorage.setItem('boite-seerr-titres', JSON.stringify(this._titres)); } catch (e) { /* plein */ } }
+  async _get(path) {
+    const [d, s] = this._c.commande_lecture.split('.');
+    const r = await this._hass.callWS({ type: 'call_service', domain: d, service: s, service_data: { path }, return_response: true });
+    const rep = r.response || {};
+    if (rep.status && rep.status >= 400) throw new Error('Seerr a répondu ' + rep.status);
+    return rep.content;
+  }
+  async _charge() {
+    this._chargement = true; this._maj();
+    try {
+      let tout = [], skip = 0, total = 1;
+      while (skip < total && skip < 500) {
+        const c = await this._get(`request?take=${this._c.max_demandes}&skip=${skip}&sort=modified`);
+        if (!c || !c.results) throw new Error('Réponse inattendue de Seerr (clé API ou adresse ?)');
+        tout = tout.concat(c.results); total = (c.pageInfo && c.pageInfo.results) || tout.length; skip += this._c.max_demandes;
+      }
+      this._demandes = tout; this._err = null;
+    } catch (e) {
+      const m = (e && e.message) || String(e);
+      this._err = /not found|introuvable|Service .* not/i.test(m) ? 'Commandes seerr_get et seerr_demande introuvables : ajoute-les dans configuration.yaml (voir la documentation de la carte).' : 'Lecture de Seerr impossible : ' + m;
+    }
+    this._chargement = false; this._maj();
+    if (this._demandes) this._chargeTitres();
+  }
+  async _chargeTitres() {
+    const manque = this._demandes.filter((r) => r.media && !this._titres[`${r.type}${r.media.tmdbId}`]);
+    let i = 0, n = 0;
+    const worker = async () => {
+      while (i < manque.length) {
+        const r = manque[i++];
+        try {
+          const d = await this._get(`${r.type === 'tv' ? 'tv' : 'movie'}/${r.media.tmdbId}`);
+          this._titres[`${r.type}${r.media.tmdbId}`] = { t: d.title || d.name || '?', a: String(d.releaseDate || d.firstAirDate || '').slice(0, 4), p: d.posterPath || '' };
+        } catch (e) { this._titres[`${r.type}${r.media.tmdbId}`] = { t: `#${r.media.tmdbId}`, a: '', p: '' }; }
+        if (++n % 5 === 0) this._maj();
+      }
+    };
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    this._ecrireCache(); this._maj();
+  }
+  async _chercher() {
+    const inp = this.shadowRoot.querySelector('input[name=q]'), q = inp && inp.value.trim();
+    if (!q) return;
+    this._q = q; this._recherche = 'charge'; this._maj();
+    try { const c = await this._get(`search?query=${encodeURIComponent(q)}&page=1`); this._recherche = ((c && c.results) || []).filter((x) => x.mediaType === 'movie' || x.mediaType === 'tv').slice(0, 8); }
+    catch (e) { this._recherche = []; this._msg = 'Recherche impossible : ' + (e.message || e); }
+    this._maj();
+  }
+  async _clic(e) {
+    const el = e.composedPath().find((n) => n.dataset && n.dataset.a);
+    if (!el) return;
+    const a = el.dataset.a;
+    if (a === 'fold') { this._open[el.dataset.k] = !this._open[el.dataset.k]; this._maj(); }
+    else if (a === 'filtre') { this._filtre = el.dataset.f; this._maj(); }
+    else if (a === 'actualiser') this._charge();
+    else if (a === 'chercher') this._chercher();
+    else if (a === 'demander') {
+      const [d, s] = this._c.commande_demande.split('.');
+      try {
+        const r = await this._hass.callWS({ type: 'call_service', domain: d, service: s, service_data: { media_type: el.dataset.t, media_id: +el.dataset.id }, return_response: true });
+        const st = r.response && r.response.status;
+        this._msg = st && st >= 400 ? `Seerr a refusé la demande (${st}).` : 'Demande envoyée ✓';
+      } catch (err) { this._msg = 'Échec : ' + (err.message || err); }
+      this._maj(); setTimeout(() => { this._msg = null; this._maj(); this._charge(); }, 2500);
+    }
+  }
+
+  _maj() {
+    if (!this._hass || !this._c) return;
+    const sr = this.shadowRoot, foc = sr.querySelector('input:focus'), val = foc ? foc.value : null;
+    const S = this._hass.states, sn = (n) => { const s = S[`sensor.seerr_${n}`]; return s && !isNaN(parseFloat(s.state)) ? parseInt(s.state, 10) : null; };
+    const D = this._demandes, cnt = { cours: 0, attente: 0, dispo: 0, supprime: 0, refusee: 0, inconnu: 0 };
+    if (D) D.forEach((r) => { cnt[srrStatut(r).cle]++; });
+    const films = D ? D.filter((r) => r.type === 'movie').length : sn('movie_requests'), series = D ? D.filter((r) => r.type === 'tv').length : sn('tv_requests');
+    const tot = D ? D.length : sn('total_requests');
+    const v = (x) => (x == null ? '–' : x);
+    const t = (val2, l, c = '') => `<div class="t ${c}"><b>${v(val2)}</b><span>${l}</span></div>`;
+    const pb = sn('total_issues');
+    const pastille = pb ? `<span class="pill b">${pb} problème(s)</span>` : '<span class="pill">0 problème</span>';
+    const tuiles = `<div class="in"><div class="grid">${t(tot, 'Total')}${t(films, 'Films')}${t(series, 'Séries')}</div><div class="sp"></div><div class="grid">${t(D ? cnt.attente : sn('pending_requests'), 'En attente', 'warn')}${t(D ? cnt.cours : sn('processing_requests'), 'En cours', 'pri')}${t(D ? cnt.dispo : sn('available_requests'), 'Disponibles', 'ok')}</div>${D && (cnt.supprime || cnt.refusee || cnt.inconnu) ? `<div class="sm" style="margin-top:6px">Supprimés ${cnt.supprime} · refusées ${cnt.refusee}${cnt.inconnu ? ' · inconnu ' + cnt.inconnu : ''}</div>` : ''}${this._err ? '' : !D ? '<div class="sm" style="margin-top:6px">Compteurs de l’intégration (statut réel en cours de lecture…)</div>' : ''}</div>`;
+    let demandes;
+    if (this._err) demandes = `<div class="hach zone">${srrEsc(this._err)}</div><span class="btn o" style="margin-top:8px" data-a="actualiser">⟳ Réessayer</span>`;
+    else if (!D) demandes = '<div class="sm">Chargement…</div>';
+    else {
+      const liste = D.filter((r) => this._filtre === 'toutes' || srrStatut(r).cle === this._filtre);
+      demandes = `<div class="chips">${SRR_FILTRES.map(([k, l]) => `<span class="chip ${k === this._filtre ? 'on' : ''}" data-a="filtre" data-f="${k}">${l}${k !== 'toutes' ? ' ' + (cnt[k] || 0) : ''}</span>`).join('')}</div>` +
+        (liste.slice(0, 40).map((r) => {
+          const ti = (r.media && this._titres[`${r.type}${r.media.tmdbId}`]) || {}, st = srrStatut(r);
+          const qui = r.requestedBy && (r.requestedBy.displayName || r.requestedBy.username), date = r.updatedAt || r.createdAt;
+          return `<div class="row">${this._poster(ti.p)}<div style="flex:1;min-width:0"><b class="nom">${srrEsc(ti.t || '…')}${ti.a ? ` <span class="sm">(${ti.a})</span>` : ''}</b><div class="sm">${r.type === 'tv' ? 'Série' : 'Film'}${qui ? ' · ' + srrEsc(qui) : ''}${date ? ' · ' + new Date(date).toLocaleDateString('fr-FR') : ''}</div></div><span class="pill ${st.c}">${st.l}</span></div>`;
+        }).join('') || '<div class="sm">Aucune demande dans cette catégorie.</div>') + (liste.length > 40 ? `<div class="sm">… et ${liste.length - 40} autres</div>` : '') +
+        `<span class="btn o" style="margin-top:8px" data-a="actualiser">⟳ Actualiser</span>`;
+    }
+    let rech = `<input name="q" placeholder="Chercher un film ou une série…" autocomplete="off"><span class="btn" data-a="chercher">🔍 Chercher</span>`;
+    if (this._recherche === 'charge') rech += '<div class="sm" style="margin-top:8px">Recherche…</div>';
+    else if (Array.isArray(this._recherche)) rech += (this._recherche.map((x) => {
+      const ms = x.mediaInfo && x.mediaInfo.status, dej = ms && ms >= 2 && ms !== 6, lab = { 2: 'En attente', 3: 'En cours', 4: 'Partiel', 5: 'Disponible' }[ms];
+      return `<div class="row">${this._poster(x.posterPath)}<div style="flex:1;min-width:0"><b class="nom">${srrEsc(x.title || x.name)}</b><div class="sm">${x.mediaType === 'tv' ? 'Série' : 'Film'} · ${String(x.releaseDate || x.firstAirDate || '').slice(0, 4) || '–'}</div></div>${dej ? `<span class="pill ${ms === 5 ? '' : 'p'}">${lab}</span>` : `<span class="btn" data-a="demander" data-t="${x.mediaType}" data-id="${x.id}">＋ Demander</span>`}</div>`;
+    }).join('') || '<div class="sm" style="margin-top:8px">Aucun résultat.</div>');
+    if (this._msg) rech += `<div class="sm ok">${srrEsc(this._msg)}</div>`;
+    const fold = (k, e, ti, inner) => `<div class="sec"><div class="hd s" data-a="fold" data-k="${k}"><span class="e">${e}</span>${ti}<span class="chev">${this._open[k] ? '▾' : '▸'}</span></div>${this._open[k] ? `<div class="in">${inner}</div>` : ''}</div>`;
+    sr.innerHTML = `<style>${SRR_CSS}</style><ha-card><div class="hd"><span class="e">🍿</span>${srrEsc(this._c.title)}<span class="r">${pastille}</span></div>${tuiles}${fold('demandes', '⏳', 'Demandes' + (D ? ` (${D.length})` : ''), demandes)}${fold('recherche', '🔍', 'Chercher et demander', rech)}</ha-card>`;
+    if (foc && val != null) { const n = sr.querySelector('input[name=q]'); if (n) { n.value = val; n.focus(); } }
+  }
+  _poster(p) { return `<div class="cov">${p ? `<img src="${SRR_IMG}${srrEsc(p)}" loading="lazy" onerror="this.remove()">` : '🎬'}</div>`; }
+}
+const SRR_CSS = `
+:host{display:block}ha-card{overflow:hidden;border-radius:10px;box-shadow:none;border:1px solid var(--divider-color)}
+.hd{display:flex;align-items:center;gap:8px;padding:10px 12px;font-weight:800;font-size:15px}.hd.s{font-size:13px;cursor:pointer;border-top:1px solid var(--divider-color)}
+.hd .r{margin-left:auto}.e{font-size:18px}.chev{margin-left:auto;color:var(--secondary-text-color)}
+.in{padding:0 12px 12px}.sp{height:6px}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.t{border:1px solid var(--divider-color);border-radius:8px;padding:7px 4px;text-align:center;min-width:0}
+.t b{display:block;font-size:17px;font-weight:800}.t span{font-size:11px;color:var(--secondary-text-color);font-weight:600}
+.t.pri b{color:var(--primary-color)}.t.ok b{color:var(--success-color,#43a047)}.t.warn b{color:var(--warning-color,#fb8c00)}
+.pill{display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:800;white-space:nowrap;background:color-mix(in srgb,var(--success-color,#43a047) 18%,transparent);color:var(--success-color,#43a047)}
+.pill.w{background:color-mix(in srgb,var(--warning-color,#fb8c00) 18%,transparent);color:var(--warning-color,#fb8c00)}.pill.b{background:color-mix(in srgb,var(--error-color,#e53935) 18%,transparent);color:var(--error-color,#e53935)}
+.pill.p{background:color-mix(in srgb,var(--primary-color) 18%,transparent);color:var(--primary-color)}.pill.g{background:color-mix(in srgb,var(--secondary-text-color) 18%,transparent);color:var(--secondary-text-color)}
+.row{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--divider-color);font-size:13px}.row:first-of-type{border-top:0}
+.cov{width:36px;height:52px;border-radius:6px;overflow:hidden;flex:none;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,color-mix(in srgb,var(--primary-color) 40%,transparent),color-mix(in srgb,var(--warning-color,#fb8c00) 35%,transparent))}.cov img{width:100%;height:100%;object-fit:cover}
+.nom{display:block;word-break:break-word;font-size:13px}.sm{font-size:11px;color:var(--secondary-text-color);font-weight:600}.sm.ok{color:var(--success-color,#43a047);margin-top:6px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}.chip{padding:5px 10px;border-radius:14px;border:1px solid var(--divider-color);font-size:12px;font-weight:700;cursor:pointer}
+.chip.on{border-color:var(--primary-color);color:var(--primary-color);background:color-mix(in srgb,var(--primary-color) 14%,transparent)}
+.btn{display:inline-block;padding:7px 12px;border-radius:8px;background:var(--primary-color);color:var(--text-primary-color,#fff);font-weight:800;font-size:12px;cursor:pointer;text-align:center;white-space:nowrap}
+.btn.o{background:none;border:1px solid var(--divider-color);color:var(--primary-text-color)}
+input{width:100%;box-sizing:border-box;border:1px solid var(--divider-color);border-radius:8px;padding:9px 10px;margin-bottom:8px;font-size:13px;background:transparent;color:var(--primary-text-color);user-select:text}
+.hach{background:repeating-linear-gradient(135deg,transparent 0 6px,color-mix(in srgb,var(--secondary-text-color) 28%,transparent) 6px 8px);color:var(--secondary-text-color)}.zone{border:1px dashed var(--divider-color);border-radius:8px;padding:14px;text-align:center;font-size:12px;font-weight:600}
+`;
+customElements.define('seerr-card', SeerrCard);
+
+class SeerrCardEditor extends HTMLElement {
+  setConfig(config) { this._c = config; this._rendre(); }
+  set hass(h) { this._hass = h; if (this._f) this._f.hass = h; else this._rendre(); }
+  _rendre() {
+    if (!this._hass || !this._c) return;
+    if (!this._f) {
+      this._f = document.createElement('ha-form');
+      const L = { title: 'Titre', commande_lecture: 'Commande de lecture (rest_command)', commande_demande: 'Commande de demande (rest_command)', max_demandes: 'Demandes lues par page', plie_demandes: 'Demandes repliées', plie_recherche: 'Recherche repliée' };
+      this._f.computeLabel = (s) => L[s.name] || s.name;
+      this._f.schema = [{ name: 'title', selector: { text: {} } }, { name: 'commande_lecture', selector: { text: {} } }, { name: 'commande_demande', selector: { text: {} } },
+        { name: 'max_demandes', selector: { number: { min: 10, max: 100, step: 10, mode: 'box' } } },
+        { name: 'plie_demandes', selector: { boolean: {} } }, { name: 'plie_recherche', selector: { boolean: {} } }];
+      this._f.addEventListener('value-changed', (e) => {
+        const cfg = Object.assign({ type: this._c.type }, e.detail.value);
+        Object.keys(cfg).forEach((k) => (cfg[k] === '' || cfg[k] == null) && delete cfg[k]);
+        this._c = cfg;
+        this.dispatchEvent(new CustomEvent('config-changed', { detail: { config: cfg }, bubbles: true, composed: true }));
+      });
+      this.appendChild(this._f);
+    }
+    this._f.hass = this._hass;
+    this._f.data = Object.assign({}, SRR_DEFAUTS, this._c);
+  }
+}
+customElements.define('seerr-card-editor', SeerrCardEditor);
+window.customCards = window.customCards || [];
+window.customCards.push({ type: 'seerr-card', name: 'Seerr', description: 'Demandes avec leur vrai statut, recherche et demande de film ou série (API Seerr)', preview: false });
+
+})();
+
 /* ===== selecteur-etat-card.js ===== */
 (() => {
 /*
@@ -2678,5 +3056,203 @@ class TraceAutomationCardEditor extends HTMLElement {
 customElements.define('trace-automation-card-editor', TraceAutomationCardEditor);
 window.customCards = window.customCards || [];
 window.customCards.push({ type: 'trace-automation-card', name: 'Trace d\u2019automatisation', description: 'Chemin pris, durées et erreurs d\u2019une automatisation ou d\u2019un script, avec sélecteur intégré.' });
+
+})();
+
+/* ===== transmission-card.js ===== */
+(() => {
+/*
+ * transmission-card — gère une ou plusieurs instances Transmission (intégration officielle).
+ * Un sélecteur d'instance en haut ; une instance indisponible est montrée en zone hachurée
+ * (elle redevient utilisable toute seule quand l'intégration est réparée).
+ * Chaque instance se déclare par son capteur « Statut » (ex. sensor.transmission_ha_status) :
+ * les autres entités en sont déduites. L'entrée de configuration sert aux actions
+ * (liste des torrents, ajout, démarrage, arrêt, suppression).
+ * Réglages plats (éditeur ha-form) : nom_1, statut_1, entree_1, nom_2, statut_2, entree_2, nom_3…
+ */
+const TRM_DEFAUTS = { title: 'Transmission', plie_torrents: true, plie_ajout: true, auto_secondes: 15 };
+const TRM_STATUTS = { idle: 'Inactif', up_down: 'Échange', seeding: 'Partage', downloading: 'Téléchargement' };
+const TRM_TORRENT = { seeding: 'Partage', downloading: 'Téléchargement', stopped: 'Arrêté', paused: 'Arrêté', checking: 'Vérification', 'check pending': 'Vérification', 'download pending': 'En attente', 'seed pending': 'En attente' };
+const trmOk = (s) => s && s.state !== 'unavailable' && s.state !== 'unknown';
+const trmNum = (s, d = 1) => { const n = parseFloat(s && s.state); return isNaN(n) ? '–' : n.toFixed(d).replace('.', ','); };
+const trmEsc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+class TransmissionCard extends HTMLElement {
+  static getConfigElement() { return document.createElement('transmission-card-editor'); }
+  static getStubConfig(hass) {
+    const e = Object.keys((hass && hass.states) || {}).find((k) => /^sensor\.transmission_.*_status$/.test(k));
+    return { nom_1: 'Transmission', statut_1: e || 'sensor.transmission_ha_status' };
+  }
+  setConfig(config) {
+    if (!config || !config.statut_1) throw new Error('Choisis le capteur « Statut » de la première instance (statut_1).');
+    this._c = Object.assign({}, TRM_DEFAUTS, config);
+    this._inst = [1, 2, 3].filter((i) => this._c['statut_' + i]).map((i) => {
+      const st = this._c['statut_' + i];
+      const p = st.replace(/^sensor\./, '').replace(/_status$/, '');
+      return { nom: this._c['nom_' + i] || p, statut: st, p, entree: this._c['entree_' + i] };
+    });
+    this._sel = Math.min(this._sel || 0, this._inst.length - 1);
+    this._open = this._open || { torrents: !this._c.plie_torrents, ajout: !this._c.plie_ajout };
+    this._confirm = null; this._torrents = null; this._err = null; this._charge1 = false;
+    if (!this.shadowRoot) {
+      this.attachShadow({ mode: 'open' });
+      this.shadowRoot.addEventListener('click', (e) => this._clic(e));
+    }
+    if (this._hass) this._maj();
+  }
+  getCardSize() { return 8; }
+  set hass(h) {
+    this._hass = h;
+    if (!this._c) return;
+    if (!this._charge1 && this._open.torrents) { this._charge1 = true; this._charge(); }
+    const sig = this._inst.map((i) => ['status', 'download_speed', 'upload_speed', 'active_torrents', 'completed_torrents', 'paused_torrents', 'session_ratio', 'available_disk_space']
+      .map((n) => (h.states[`sensor.${i.p}_${n}`] || {}).state).concat([(h.states[`switch.${i.p}_turtle_mode`] || {}).state, (h.states[`switch.${i.p}_switch`] || {}).state]).join(',')).join('|');
+    if (sig !== this._sig) { this._sig = sig; this._maj(); }
+  }
+  connectedCallback() { this._timer = setInterval(() => { if (this._open && this._open.torrents && this._hass) this._charge(); }, (this._c ? this._c.auto_secondes : 15) * 1000); }
+  disconnectedCallback() { clearInterval(this._timer); }
+
+  _cur() { return this._inst[this._sel]; }
+  _dispo(i) { return trmOk(this._hass.states[`sensor.${i.p}_status`]); }
+  _st(i, n, d = 'sensor') { return this._hass.states[`${d}.${i.p}_${n}`]; }
+
+  async _charge() {
+    const i = this._cur();
+    if (!i || !i.entree || !this._dispo(i)) { this._torrents = null; return; }
+    try {
+      const r = await this._hass.callWS({ type: 'call_service', domain: 'transmission', service: 'get_torrents', service_data: { entry_id: i.entree, torrent_filter: 'all' }, return_response: true });
+      const t = (r.response && r.response.torrents) || {};
+      this._torrents = Object.keys(t).map((k) => t[k]).sort((a, b) => b.id - a.id);
+      this._err = null;
+    } catch (e) { this._err = 'Lecture impossible : ' + (e.message || e); }
+    this._maj(true);
+  }
+  _action(service, data) {
+    return this._hass.callService('transmission', service, Object.assign({ entry_id: this._cur().entree }, data));
+  }
+  async _clic(e) {
+    const el = e.composedPath().find((n) => n.dataset && n.dataset.a);
+    if (!el) return;
+    const a = el.dataset.a, i = this._cur();
+    if (a === 'inst') { this._sel = +el.dataset.i; this._torrents = null; this._confirm = null; this._maj(); if (this._open.torrents) this._charge(); }
+    else if (a === 'fold') { this._open[el.dataset.k] = !this._open[el.dataset.k]; this._maj(); if (el.dataset.k === 'torrents' && this._open.torrents) this._charge(); }
+    else if (a === 'tortue') this._hass.callService('switch', 'toggle', { entity_id: `switch.${i.p}_turtle_mode` });
+    else if (a === 'tout') this._hass.callService('switch', 'toggle', { entity_id: `switch.${i.p}_switch` });
+    else if (a === 'actualiser') this._charge();
+    else if (a === 'start' || a === 'stop') { await this._action(a === 'start' ? 'start_torrent' : 'stop_torrent', { id: el.dataset.id }); setTimeout(() => this._charge(), 1200); }
+    else if (a === 'suppr' || a === 'suppr_data') {
+      const cle = a + el.dataset.id;
+      if (this._confirm !== cle) { this._confirm = cle; this._maj(); clearTimeout(this._tc); this._tc = setTimeout(() => { this._confirm = null; this._maj(); }, 5000); return; }
+      this._confirm = null;
+      await this._action('remove_torrent', { id: el.dataset.id, delete_data: a === 'suppr_data' });
+      setTimeout(() => this._charge(), 1200);
+    } else if (a === 'ajouter') {
+      const inp = this.shadowRoot.querySelector('input[name=lien]'), lien = inp && inp.value.trim();
+      if (!lien) return;
+      await this._action('add_torrent', { torrent: lien });
+      inp.value = ''; this._msg = 'Torrent ajouté ✓'; this._maj(); setTimeout(() => { this._msg = null; this._maj(); this._charge(); }, 1800);
+    }
+  }
+
+  _maj(garde) {
+    if (!this._hass || !this._c) return;
+    const sr = this.shadowRoot, foc = sr.querySelector('input:focus'), val = foc ? foc.value : null;
+    const i = this._cur(), ok = this._dispo(i);
+    const seg = this._inst.length > 1 ? `<div class="seg">${this._inst.map((x, n) => `<div data-a="inst" data-i="${n}" class="${n === this._sel ? 'on' : ''} ${this._dispo(x) ? '' : 'hach'}">${trmEsc(x.nom)}${this._dispo(x) ? '' : ' · indisponible'}</div>`).join('')}</div>` : '';
+    let corps;
+    if (!ok) corps = `<div class="in"><div class="hach zone"><b>${trmEsc(i.nom)} est indisponible</b><div class="sm">L'intégration ne répond pas (connexion refusée). Elle redeviendra utilisable toute seule une fois réparée.</div></div></div>`;
+    else corps = `<div class="in">${this._tuiles(i)}</div>${this._fold('torrents', '📋', 'Torrents' + (this._torrents ? ` (${this._torrents.length})` : ''), this._htmlTorrents(i))}${this._fold('ajout', '🧲', 'Ajouter un torrent', this._htmlAjout(i))}`;
+    const st = ok ? this._st(i, 'status') : null;
+    const pastille = ok ? `<span class="pill">${trmEsc(TRM_STATUTS[st && st.state] || (st && st.state) || 'En ligne')}</span>` : '<span class="pill b">Indisponible</span>';
+    sr.innerHTML = `<style>${TRM_CSS}</style><ha-card><div class="hd"><span class="e">⬇️</span>${trmEsc(this._c.title)}<span class="r">${pastille}</span></div>${seg}${corps}</ha-card>`;
+    if (foc && val != null) { const n = sr.querySelector('input[name=lien]'); if (n) { n.value = val; n.focus(); } }
+  }
+  _tuiles(i) {
+    const u = (s) => (s && s.attributes && s.attributes.unit_of_measurement) || '';
+    const d = this._st(i, 'download_speed'), up = this._st(i, 'upload_speed'), disk = this._st(i, 'available_disk_space');
+    const t = (v, l, c = '', a = '') => `<div class="t ${c}" ${a}><b>${v}</b><span>${l}</span></div>`;
+    const tort = this._st(i, 'turtle_mode', 'switch'), sw = this._st(i, 'switch', 'switch');
+    return `<div class="grid">${t(`${trmNum(d, 2)} <small>${u(d)}</small>`, '↓ Réception', 'pri')}${t(`${trmNum(up, 2)} <small>${u(up)}</small>`, '↑ Envoi', 'ok')}${t(trmNum(this._st(i, 'session_ratio'), 2), 'Ratio session')}</div>
+<div class="sp"></div><div class="grid">${t(trmNum(this._st(i, 'active_torrents'), 0), 'Actifs')}${t(trmNum(this._st(i, 'completed_torrents'), 0), 'Terminés', 'ok')}${t(trmNum(this._st(i, 'paused_torrents'), 0), 'Suspendus')}</div>
+<div class="sp"></div><div class="grid">${t(`${trmNum(disk, 0)} <small>${u(disk)}</small>`, 'Disque libre')}${t(tort && tort.state === 'on' ? '🐢 activé' : '🐢 off', 'Mode tortue', tort && tort.state === 'on' ? 'warn' : '', 'data-a="tortue"')}${t(sw && sw.state === 'on' ? '⏸ Tout' : '▶ Tout', sw && sw.state === 'on' ? 'Tout suspendre' : 'Tout reprendre', '', 'data-a="tout"')}</div>`;
+  }
+  _fold(k, e, titre, inner) {
+    const o = this._open[k];
+    return `<div class="sec"><div class="hd s" data-a="fold" data-k="${k}"><span class="e">${e}</span>${titre}<span class="chev">${o ? '▾' : '▸'}</span></div>${o ? `<div class="in">${inner}</div>` : ''}</div>`;
+  }
+  _htmlTorrents(i) {
+    if (this._err) return `<div class="sm">${trmEsc(this._err)}</div>`;
+    if (!i.entree) return '<div class="sm">Choisis l\'entrée de configuration de cette instance dans les réglages de la carte pour voir et gérer les torrents.</div>';
+    if (!this._torrents) return '<div class="sm">Chargement…</div>';
+    const l = this._torrents.map((t) => {
+      const pct = parseFloat(t.percent_done) || 0, pause = /stopped|paused/.test(t.status);
+      const c1 = this._confirm === 'suppr' + t.id, c2 = this._confirm === 'suppr_data' + t.id;
+      return `<div class="row"><div style="flex:1;min-width:0"><b class="nom">${trmEsc(t.name)}</b><div class="sm">${trmEsc(TRM_TORRENT[t.status] || t.status)} · ${trmEsc(t.percent_done)}${t.ratio ? ' · ratio ' + trmEsc(t.ratio) : ''}${t.eta ? ' · ' + trmEsc(t.eta) : ''}</div><div class="bar"><i style="width:${pct}%"></i></div>
+<div class="acts"><span class="btn o" data-a="${pause ? 'start' : 'stop'}" data-id="${t.id}">${pause ? '▶ Reprendre' : '⏸ Pause'}</span><span class="btn o ${c1 ? 'bad' : ''}" data-a="suppr" data-id="${t.id}">${c1 ? 'Confirmer ?' : '🗑 Retirer'}</span><span class="btn o ${c2 ? 'bad' : ''}" data-a="suppr_data" data-id="${t.id}">${c2 ? 'Confirmer ?' : '🗑 + fichiers'}</span></div></div></div>`;
+    }).join('') || '<div class="sm">Aucun torrent.</div>';
+    return `${l}<span class="btn o" style="margin-top:8px" data-a="actualiser">⟳ Actualiser</span>`;
+  }
+  _htmlAjout(i) {
+    if (!i.entree) return '<div class="sm">Choisis l\'entrée de configuration de cette instance dans les réglages de la carte.</div>';
+    return `<input name="lien" placeholder="Lien magnet ou adresse du .torrent" autocomplete="off"><span class="btn" data-a="ajouter">＋ Ajouter</span>${this._msg ? `<div class="sm ok">${this._msg}</div>` : ''}`;
+  }
+}
+const TRM_CSS = `
+:host{display:block}ha-card{overflow:hidden;border-radius:10px;box-shadow:none;border:1px solid var(--divider-color)}
+.hd{display:flex;align-items:center;gap:8px;padding:10px 12px;font-weight:800;font-size:15px}.hd.s{font-size:13px;cursor:pointer;border-top:1px solid var(--divider-color)}
+.hd .r{margin-left:auto}.e{font-size:18px}.chev{margin-left:auto;color:var(--secondary-text-color)}
+.seg{display:flex;gap:6px;padding:0 12px 10px}.seg div{flex:1;text-align:center;padding:7px 4px;border-radius:8px;border:1px solid var(--divider-color);font-size:13px;font-weight:700;cursor:pointer}
+.seg .on{background:color-mix(in srgb,var(--primary-color) 16%,transparent);border-color:var(--primary-color);color:var(--primary-color)}
+.hach{background:repeating-linear-gradient(135deg,transparent 0 6px,color-mix(in srgb,var(--secondary-text-color) 28%,transparent) 6px 8px);color:var(--secondary-text-color)}
+.zone{border:1px dashed var(--divider-color);border-radius:8px;padding:14px;text-align:center}
+.in{padding:0 12px 12px}.sp{height:6px}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.t{border:1px solid var(--divider-color);border-radius:8px;padding:7px 4px;text-align:center;min-width:0}.t[data-a]{cursor:pointer}
+.t b{display:block;font-size:16px;font-weight:800}.t b small{font-size:10px;font-weight:700;color:var(--secondary-text-color)}.t span{font-size:11px;color:var(--secondary-text-color);font-weight:600}
+.t.pri b{color:var(--primary-color)}.t.ok b{color:var(--success-color,#43a047)}.t.warn b{color:var(--warning-color,#fb8c00)}
+.pill{display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:800;background:color-mix(in srgb,var(--success-color,#43a047) 18%,transparent);color:var(--success-color,#43a047)}
+.pill.b{background:color-mix(in srgb,var(--error-color,#e53935) 18%,transparent);color:var(--error-color,#e53935)}
+.row{padding:8px 0;border-top:1px solid var(--divider-color);font-size:13px}.row:first-child{border-top:0}
+.nom{display:block;word-break:break-word;font-size:13px}.sm{font-size:11px;color:var(--secondary-text-color);font-weight:600}.sm.ok{color:var(--success-color,#43a047);margin-top:6px}
+.bar{height:6px;border-radius:3px;background:var(--divider-color);overflow:hidden;margin:5px 0}.bar i{display:block;height:100%;background:var(--primary-color)}
+.acts{display:flex;flex-wrap:wrap;gap:6px}
+.btn{display:inline-block;padding:7px 12px;border-radius:8px;background:var(--primary-color);color:var(--text-primary-color,#fff);font-weight:800;font-size:12px;cursor:pointer;text-align:center}
+.btn.o{background:none;border:1px solid var(--divider-color);color:var(--primary-text-color)}.btn.bad{border-color:var(--error-color,#e53935);color:var(--error-color,#e53935)}
+input{width:100%;box-sizing:border-box;border:1px solid var(--divider-color);border-radius:8px;padding:9px 10px;margin-bottom:8px;font-size:13px;background:transparent;color:var(--primary-text-color);user-select:text}
+`;
+customElements.define('transmission-card', TransmissionCard);
+
+class TransmissionCardEditor extends HTMLElement {
+  setConfig(config) { this._c = config; this._rendre(); }
+  set hass(h) { this._hass = h; if (this._f) this._f.hass = h; else this._rendre(); }
+  _rendre() {
+    if (!this._hass || !this._c) return;
+    if (!this._f) {
+      this._f = document.createElement('ha-form');
+      const L = { title: 'Titre', plie_torrents: 'Liste des torrents repliée', plie_ajout: 'Ajout repliée', auto_secondes: 'Actualisation de la liste (secondes)' };
+      [1, 2, 3].forEach((n) => { L['nom_' + n] = `Instance ${n} : nom`; L['statut_' + n] = `Instance ${n} : capteur « Statut » (les autres entités en sont déduites)`; L['entree_' + n] = `Instance ${n} : entrée Transmission (pour gérer les torrents)`; });
+      this._f.computeLabel = (s) => L[s.name] || s.name;
+      const inst = (n) => [
+        { name: 'nom_' + n, selector: { text: {} } },
+        { name: 'statut_' + n, selector: { entity: { domain: 'sensor', integration: 'transmission' } } },
+        { name: 'entree_' + n, selector: { config_entry: { integration: 'transmission' } } },
+      ];
+      this._f.schema = [{ name: 'title', selector: { text: {} } }, ...inst(1), ...inst(2), ...inst(3),
+        { name: 'auto_secondes', selector: { number: { min: 5, max: 120, step: 5, mode: 'box' } } },
+        { name: 'plie_torrents', selector: { boolean: {} } }, { name: 'plie_ajout', selector: { boolean: {} } }];
+      this._f.addEventListener('value-changed', (e) => {
+        const cfg = Object.assign({ type: this._c.type }, e.detail.value);
+        Object.keys(cfg).forEach((k) => (cfg[k] === '' || cfg[k] == null) && delete cfg[k]);
+        this._c = cfg;
+        this.dispatchEvent(new CustomEvent('config-changed', { detail: { config: cfg }, bubbles: true, composed: true }));
+      });
+      this.appendChild(this._f);
+    }
+    this._f.hass = this._hass;
+    this._f.data = Object.assign({}, TRM_DEFAUTS, this._c);
+  }
+}
+customElements.define('transmission-card-editor', TransmissionCardEditor);
+window.customCards = window.customCards || [];
+window.customCards.push({ type: 'transmission-card', name: 'Transmission', description: 'Une ou plusieurs instances Transmission : stats, torrents, ajout, mode tortue', preview: false });
 
 })();

@@ -1,5 +1,13 @@
 # Changelog
 
+## À venir
+
+Trois nouvelles cartes (version à numéroter par Luna) :
+
+- `transmission-card` : une ou plusieurs instances Transmission avec sélecteur ; une instance indisponible apparaît en zone hachurée et redevient utilisable seule une fois réparée. Statistiques, mode tortue, tout suspendre/reprendre, liste des torrents (pause, reprise, retrait avec confirmation) et ajout par lien magnet ou URL.
+- `audiobookshelf-card` : reprise de l'écoute sur une enceinte (choix par pastilles), effacer la progression (avec confirmation), temps d'écoute, bibliothèques avec scan, année en revue et serveur.
+- `seerr-card` : demandes avec leur vrai statut (en attente, en cours, partiel, disponible, supprimé, refusée), filtres, recherche et demande de film ou série. Elle passe par l'API de Seerr via les commandes REST `seerr_get` et `seerr_demande` (à déclarer dans configuration.yaml, clé API dans secrets.yaml), car le service `get_requests` de l'intégration plante sur certaines séries.
+
 ## 1.2.4
 
 `cpap-synthese-card` : correction de la frise. Quand le téléphone reste « écran allumé » toute la nuit, la nuit entière apparaissait hachurée alors que la CPAP indiquait 7 h 51 d'utilisation. La durée des interruptions mesurée par la CPAP (plage de la nuit moins utilisation) fait maintenant référence : sans interruption, aucune zone hachurée ; si l'écran allumé dépasse nettement cet écart, il est ignoré pour placer la pause.
