@@ -1715,8 +1715,11 @@ class SeerrCard extends HTMLElement {
         (liste.slice(0, 40).map((g) => {
           const r = g[0], ti = (r.media && this._titres[`${r.type}${r.media.tmdbId}`]) || {};
           const qui = r.requestedBy && (r.requestedBy.displayName || r.requestedBy.username), date = g.map((x) => x.updatedAt || x.createdAt).sort().pop();
-          const pills = g.map((x) => { const st = srrStatut(x); return `<div class="st ${st.c}">${x.is4k ? '4K' : 'HD'} · ${st.l}</div>`; }).join('');
-          return `<div class="row">${this._poster(ti.p, g.map((x) => (x.is4k ? '4K' : 'HD')))}<div style="flex:1;min-width:0"><b class="nom">${srrEsc(ti.t || '…')}${ti.a ? ` <span class="sm">(${ti.a})</span>` : ''}</b><div class="sm">${r.type === 'tv' ? 'Série' : 'Film'}${qui ? ' · ' + srrEsc(qui) : ''}${date ? ' · ' + new Date(date).toLocaleDateString('fr-FR') : ''}</div></div><div class="sts">${pills}</div></div>`;
+          const pills = g.map((x) => { const st = srrStatut(x); const sn = (x.seasons || []).map((y) => y.seasonNumber).filter((n) => n > 0).sort((a, b) => a - b), sl = [];
+            sn.forEach((n) => { const l = sl[sl.length - 1]; if (l && l[1] === n - 1) l[1] = n; else sl.push([n, n]); });
+            const sx = sl.map((l) => (l[0] === l[1] ? 'S' + l[0] : `S${l[0]}-${l[1]}`)).join(', ');
+            return `<div class="st ${st.c}">${x.is4k ? '4K' : 'HD'}${sx ? ' · ' + sx : ''} · ${st.l}</div>`; }).join('');
+          return `<div class="row">${this._poster(ti.p, [...new Set(g.map((x) => (x.is4k ? '4K' : 'HD')))].sort().reverse())}<div style="flex:1;min-width:0"><b class="nom">${srrEsc(ti.t || '…')}${ti.a ? ` <span class="sm">(${ti.a})</span>` : ''}</b><div class="sm">${r.type === 'tv' ? 'Série' : 'Film'}${qui ? ' · ' + srrEsc(qui) : ''}${date ? ' · ' + new Date(date).toLocaleDateString('fr-FR') : ''}</div></div><div class="sts">${pills}</div></div>`;
         }).join('') || '<div class="sm">Aucune demande dans cette catégorie.</div>') + (liste.length > 40 ? `<div class="sm">… et ${liste.length - 40} autres</div>` : '') +
         `<span class="btn o" style="margin-top:8px" data-a="actualiser">⟳ Actualiser</span>`;
     }
