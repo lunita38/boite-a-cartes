@@ -46,10 +46,10 @@ class AudiobookshelfCard extends HTMLElement {
   }
   _ids() {
     const sf = this._suffixe(), sv = this._serveur();
-    const l = [this._c.entity, `sensor.users_online_${sv}`, `sensor.listening_now_${sv}`, `update.server_${sv}`];
+    const l = [this._c.entity, `sensor.users_online_${sv}`, `sensor.users_${sv}`, `sensor.open_sessions_${sv}`, `binary_sensor.realtime_updates_${sv}`, `sensor.listening_now_${sv}`, `update.server_${sv}`, `update.${sv}`];
     ['today', 'this_week', 'this_month', 'this_year', 'all_time'].forEach((p) => l.push(`sensor.listening_${p}_${sf}`));
     this._biblios().forEach((b) => {
-      ['items', 'duration', 'size', 'issues', 'last_scan'].forEach((n) => l.push(`sensor.${n}_${b.slug}`));
+      ['items', 'duration', 'size', 'issues', 'last_scan', 'recently_added'].forEach((n) => l.push(`sensor.${n}_${b.slug}`));
       l.push(`binary_sensor.scanning_${b.slug}`);
     });
     return l;
@@ -103,15 +103,16 @@ ${chips}<div class="acts"><span class="btn" data-a="reprendre">▶ Reprendre${no
     const bib = this._biblios().map((b) => {
       const S = (n) => this._s(`sensor.${n}_${b.slug}`), sc = this._s(`binary_sensor.scanning_${b.slug}`), btn = `button.scan_library_${b.slug}`;
       const ls = S('last_scan'), d = ls && ls.state && ls.state.length > 8 ? new Date(ls.state).toLocaleDateString('fr-FR') : '–';
+      const ra = S('recently_added'), da = ra && ra.state && ra.state.length > 8 ? new Date(ra.state).toLocaleDateString('fr-FR') : '–';
       const pb = S('issues') && parseFloat(S('issues').state) > 0;
-      return `<div class="row"><div style="flex:1;min-width:0"><b>${absEsc(b.nom)}</b> ${sc && sc.state === 'on' ? '<span class="pill w">scan en cours</span>' : ''}${pb ? `<span class="pill b">${absN(S('issues'), 0)} problème(s)</span>` : ''}<div class="sm">${absN(S('items'), 0)} élément(s) · ${absH(S('duration'))} · ${absN(S('size'), 1)} Go</div><div class="sm">Dernier scan : ${d}</div></div><span class="btn o" data-a="scan" data-id="${btn}">⟳ Scanner</span></div>`;
+      return `<div class="row"><div style="flex:1;min-width:0"><b>${absEsc(b.nom)}</b> ${sc && sc.state === 'on' ? '<span class="pill w">scan en cours</span>' : ''}${pb ? `<span class="pill b">${absN(S('issues'), 0)} problème(s)</span>` : ''}<div class="sm">${absN(S('items'), 0)} élément(s) · ${absH(S('duration'))} · ${absN(S('size'), 1)} Go</div><div class="sm">Dernier scan : ${d} · dernier ajout : ${da}</div></div><span class="btn o ${sc && sc.state === 'on' ? 'occ' : ''}" data-a="scan" data-id="${btn}">${sc && sc.state === 'on' ? '⟳ Scan en cours…' : '⟳ Scanner'}</span></div>`;
     }).join('') || '<div class="sm">Aucune bibliothèque trouvée.</div>';
     const A = this._annee;
     const annee = this._anneeErr ? `<div class="sm">${absEsc(this._anneeErr)}</div>` : !A ? '<div class="sm">Chargement…</div>' : `<div class="grid">${t(A.books_finished, 'Livres finis', 'ok')}${t(A.sessions, 'Sessions')}${t(`${Math.round(A.hours)} h`, 'Écoutées', 'pri')}</div><div class="sp"></div><div class="sm">Livres ${Math.round(A.book_hours)} h · Podcasts ${Math.round(A.podcast_hours)} h${A.top_month ? ` · mois record : ${absEsc(A.top_month.name)} (${Math.round(A.top_month.hours)} h)` : ''}</div>${A.top_authors && A.top_authors.length ? `<div class="sm">Auteurs : ${A.top_authors.slice(0, 3).map((x) => absEsc(x.name || x)).join(', ')}</div>` : ''}`;
-    const up = this._s(`update.server_${sv}`);
-    const serveur = `<div class="sm">Version ${absEsc((up && up.attributes.installed_version) || '–')} ${up && up.state === 'on' ? `<span class="pill w">mise à jour ${absEsc(up.attributes.latest_version)}</span>` : '<span class="pill">à jour</span>'}</div><div class="sm">${absN(this._s(`sensor.users_online_${sv}`), 0)} en ligne · ${absN(this._s(`sensor.listening_now_${sv}`), 0)} écoute(nt) maintenant</div>`;
+    const up = this._s(`update.server_${sv}`), ui = this._s(`update.${sv}`), rt = this._s(`binary_sensor.realtime_updates_${sv}`);
+    const serveur = `<div class="sm">Version ${absEsc((up && up.attributes.installed_version) || '–')} ${up && up.state === 'on' ? `<span class="pill w">mise à jour ${absEsc(up.attributes.latest_version)}</span>` : '<span class="pill">à jour</span>'}</div><div class="sm">${absN(this._s(`sensor.users_${sv}`), 0)} utilisateur(s) · ${absN(this._s(`sensor.users_online_${sv}`), 0)} en ligne · ${absN(this._s(`sensor.listening_now_${sv}`), 0)} écoute(nt) maintenant</div><div class="sm">${absN(this._s(`sensor.open_sessions_${sv}`), 0)} session(s) ouverte(s) · temps réel : ${rt && rt.state === 'on' ? '<span class="pill">actif</span>' : '<span class="pill b">coupé</span>'}</div><div class="sm">Intégration : ${ui ? (ui.state === 'on' ? `<span class="pill w">mise à jour ${absEsc(ui.attributes.latest_version)}</span>` : `version ${absEsc(ui.attributes.installed_version || '–')} <span class="pill">à jour</span>`) : '–'}</div>`;
     const fold = (k, e, ti, inner) => `<div class="sec"><div class="hd s" data-a="fold" data-k="${k}"><span class="e">${e}</span>${ti}<span class="chev">${this._open[k] ? '▾' : '▸'}</span></div>${this._open[k] ? `<div class="in">${inner}</div>` : ''}</div>`;
-    this.shadowRoot.innerHTML = `<style>${ABS_CSS}</style><ha-card><div class="hd"><span class="e">🎧</span>${absEsc(this._c.title)}<span class="r">${enligne && absN(enligne, 0) !== '0' ? `<span class="pill">${absN(enligne, 0)} en ligne</span>` : ''}</span></div>${reprise}${stats}${fold('biblios', '📚', 'Bibliothèques', bib)}${fold('annee', '🏆', 'Année en revue', annee)}${fold('serveur', '🖥️', 'Serveur', serveur)}</ha-card>`;
+    this.shadowRoot.innerHTML = `<style>${ABS_CSS}</style><ha-card><div class="hd"><span class="e">🎧</span>${absEsc(this._c.title)}<span class="r">${this._biblios().some((b) => (this._s(`binary_sensor.scanning_${b.slug}`) || {}).state === 'on') ? '<span class="pill w">scan en cours</span> ' : ''}${enligne && absN(enligne, 0) !== '0' ? `<span class="pill">${absN(enligne, 0)} en ligne</span>` : ''}</span></div>${reprise}${stats}${fold('biblios', '📚', 'Bibliothèques', bib)}${fold('annee', '🏆', 'Année en revue', annee)}${fold('serveur', '🖥️', 'Serveur', serveur)}</ha-card>`;
   }
 }
 const ABS_CSS = `
@@ -131,7 +132,7 @@ const ABS_CSS = `
 .acts{display:flex;flex-wrap:wrap;gap:6px}.chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
 .chip{padding:6px 10px;border-radius:14px;border:1px solid var(--divider-color);font-size:12px;font-weight:700;cursor:pointer}.chip.on{border-color:var(--primary-color);color:var(--primary-color);background:color-mix(in srgb,var(--primary-color) 14%,transparent)}
 .btn{display:inline-block;padding:7px 12px;border-radius:8px;background:var(--primary-color);color:var(--text-primary-color,#fff);font-weight:800;font-size:12px;cursor:pointer;text-align:center}
-.btn.o{background:none;border:1px solid var(--divider-color);color:var(--primary-text-color)}.btn.bad{border-color:var(--error-color,#e53935);color:var(--error-color,#e53935)}
+.btn.o{background:none;border:1px solid var(--divider-color);color:var(--primary-text-color)}.btn.occ{border-color:var(--warning-color,#fb8c00);color:var(--warning-color,#fb8c00)}.btn.bad{border-color:var(--error-color,#e53935);color:var(--error-color,#e53935)}
 .hach{background:repeating-linear-gradient(135deg,transparent 0 6px,color-mix(in srgb,var(--secondary-text-color) 28%,transparent) 6px 8px);color:var(--secondary-text-color)}.zone{border:1px dashed var(--divider-color);border-radius:8px;padding:14px;text-align:center;margin:0 12px 12px}
 `;
 customElements.define('audiobookshelf-card', AudiobookshelfCard);

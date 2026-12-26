@@ -11,6 +11,9 @@ const TRM_DEFAUTS = { title: 'Transmission', plie_torrents: true, plie_ajout: tr
 const TRM_STATUTS = { idle: 'Inactif', up_down: 'Échange', seeding: 'Partage', downloading: 'Téléchargement' };
 const TRM_TORRENT = { seeding: 'Partage', downloading: 'Téléchargement', stopped: 'Arrêté', paused: 'Arrêté', checking: 'Vérification', 'check pending': 'Vérification', 'download pending': 'En attente', 'seed pending': 'En attente' };
 const trmOk = (s) => s && s.state !== 'unavailable' && s.state !== 'unknown';
+const TRM_EVT = { started: 'Démarré', downloaded: 'Terminé', removed: 'Retiré' };
+const trmDateHeure = (d) => { const x = new Date(d); return isNaN(x) ? '–' : x.toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).replace(':', ' h '); };
+const trmDate = (d) => { const x = new Date(d); return isNaN(x) ? '–' : x.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }); };
 const trmNum = (s, d = 1) => { const n = parseFloat(s && s.state); return isNaN(n) ? '–' : n.toFixed(d).replace('.', ','); };
 const trmEsc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -30,7 +33,7 @@ class TransmissionGestionCard extends HTMLElement {
     });
     this._sel = Math.min(this._sel || 0, this._inst.length - 1);
     this._open = this._open || { torrents: !this._c.plie_torrents, ajout: !this._c.plie_ajout };
-    this._confirm = null; this._torrents = null; this._err = null; this._charge1 = false;
+    this._confirm = null; this._torrents = null; this._err = null; this._charge1 = false; this._det = this._det || {};
     if (!this.shadowRoot) {
       this.attachShadow({ mode: 'open' });
       this.shadowRoot.addEventListener('click', (e) => this._clic(e));
@@ -42,8 +45,8 @@ class TransmissionGestionCard extends HTMLElement {
     this._hass = h;
     if (!this._c) return;
     if (!this._charge1 && this._open.torrents) { this._charge1 = true; this._charge(); }
-    const sig = this._inst.map((i) => ['status', 'download_speed', 'upload_speed', 'active_torrents', 'completed_torrents', 'paused_torrents', 'session_ratio', 'available_disk_space']
-      .map((n) => (h.states[`sensor.${i.p}_${n}`] || {}).state).concat([(h.states[`switch.${i.p}_turtle_mode`] || {}).state, (h.states[`switch.${i.p}_switch`] || {}).state]).join(',')).join('|');
+    const sig = this._inst.map((i) => ['status', 'download_speed', 'upload_speed', 'active_torrents', 'completed_torrents', 'paused_torrents', 'started_torrents', 'session_ratio', 'session_download', 'session_upload', 'available_disk_space']
+      .map((n) => (h.states[`sensor.${i.p}_${n}`] || {}).state).concat([(h.states[`switch.${i.p}_turtle_mode`] || {}).state, (h.states[`switch.${i.p}_switch`] || {}).state, (h.states[`event.${i.p}_torrent`] || {}).state]).join(',')).join('|');
     if (sig !== this._sig) { this._sig = sig; this._maj(); }
   }
   connectedCallback() { this._timer = setInterval(() => { if (this._open && this._open.torrents && this._hass) this._charge(); }, (this._c ? this._c.auto_secondes : 15) * 1000); }
@@ -76,6 +79,7 @@ class TransmissionGestionCard extends HTMLElement {
     else if (a === 'tortue') this._hass.callService('switch', 'toggle', { entity_id: `switch.${i.p}_turtle_mode` });
     else if (a === 'tout') this._hass.callService('switch', 'toggle', { entity_id: `switch.${i.p}_switch` });
     else if (a === 'actualiser') this._charge();
+    else if (a === 'detail') { const k = `${i.p}:${el.dataset.id}`; this._det[k] = !this._det[k]; this._maj(true); }
     else if (a === 'start' || a === 'stop') { await this._action(a === 'start' ? 'start_torrent' : 'stop_torrent', { id: el.dataset.id }); setTimeout(() => this._charge(), 1200); }
     else if (a === 'suppr' || a === 'suppr_data') {
       const cle = a + el.dataset.id;
@@ -111,7 +115,14 @@ class TransmissionGestionCard extends HTMLElement {
     const tort = this._st(i, 'turtle_mode', 'switch'), sw = this._st(i, 'switch', 'switch');
     return `<div class="grid">${t(`${trmNum(d, 2)} <small>${u(d)}</small>`, '↓ Réception', 'pri')}${t(`${trmNum(up, 2)} <small>${u(up)}</small>`, '↑ Envoi', 'ok')}${t(trmNum(this._st(i, 'session_ratio'), 2), 'Ratio session')}</div>
 <div class="sp"></div><div class="grid">${t(trmNum(this._st(i, 'active_torrents'), 0), 'Actifs')}${t(trmNum(this._st(i, 'completed_torrents'), 0), 'Terminés', 'ok')}${t(trmNum(this._st(i, 'paused_torrents'), 0), 'Suspendus')}</div>
-<div class="sp"></div><div class="grid">${t(`${trmNum(disk, 0)} <small>${u(disk)}</small>`, 'Disque libre')}${t(tort && tort.state === 'on' ? '🐢 activé' : '🐢 off', 'Mode tortue', tort && tort.state === 'on' ? 'warn' : '', 'data-a="tortue"')}${t(sw && sw.state === 'on' ? '⏸ Tout' : '▶ Tout', sw && sw.state === 'on' ? 'Tout suspendre' : 'Tout reprendre', '', 'data-a="tout"')}</div>`;
+<div class="sp"></div><div class="grid">${t(`${trmNum(this._st(i, 'session_download'), 1)} <small>${u(this._st(i, 'session_download'))}</small>`, '↓ Session')}${t(`${trmNum(this._st(i, 'session_upload'), 1)} <small>${u(this._st(i, 'session_upload'))}</small>`, '↑ Session', 'ok')}${t(trmNum(this._st(i, 'started_torrents'), 0), 'Démarrés')}</div>
+<div class="sp"></div><div class="grid">${t(`${trmNum(disk, 0)} <small>${u(disk)}</small>`, 'Disque libre')}${t(tort && tort.state === 'on' ? '🐢 activé' : '🐢 off', 'Mode tortue', tort && tort.state === 'on' ? 'warn' : '', 'data-a="tortue"')}${t(sw && sw.state === 'on' ? '⏸ Tout' : '▶ Tout', sw && sw.state === 'on' ? 'Tout suspendre' : 'Tout reprendre', '', 'data-a="tout"')}</div>${this._evenement(i)}`;
+  }
+  _evenement(i) {
+    const e = this._st(i, 'torrent', 'event');
+    if (!trmOk(e)) return '';
+    const a = e.attributes || {}, ty = TRM_EVT[a.event_type] || a.event_type || 'Événement';
+    return `<div class="evt"><b>Dernier événement</b> · ${trmEsc(ty)} · ${trmDateHeure(e.state)}${a.name ? `<div class="sm nom2">${trmEsc(a.name)}</div>` : ''}</div>`;
   }
   _fold(k, e, titre, inner) {
     const o = this._open[k];
@@ -125,9 +136,14 @@ class TransmissionGestionCard extends HTMLElement {
       const pct = parseFloat(t.percent_done) || 0, pause = /stopped|paused/.test(t.status);
       const c1 = this._confirm === 'suppr' + t.id, c2 = this._confirm === 'suppr_data' + t.id;
       return `<div class="row"><div style="flex:1;min-width:0"><b class="nom">${trmEsc(t.name)}</b><div class="sm">${trmEsc(TRM_TORRENT[t.status] || t.status)} · ${trmEsc(t.percent_done)}${t.ratio ? ' · ratio ' + trmEsc(t.ratio) : ''}${t.eta ? ' · ' + trmEsc(t.eta) : ''}</div><div class="bar"><i style="width:${pct}%"></i></div>
-<div class="acts"><span class="btn o" data-a="${pause ? 'start' : 'stop'}" data-id="${t.id}">${pause ? '▶ Reprendre' : '⏸ Pause'}</span><span class="btn o ${c1 ? 'bad' : ''}" data-a="suppr" data-id="${t.id}">${c1 ? 'Confirmer ?' : '🗑 Retirer'}</span><span class="btn o ${c2 ? 'bad' : ''}" data-a="suppr_data" data-id="${t.id}">${c2 ? 'Confirmer ?' : '🗑 + fichiers'}</span></div></div></div>`;
+<div class="acts"><span class="btn o" data-a="${pause ? 'start' : 'stop'}" data-id="${t.id}">${pause ? '▶ Reprendre' : '⏸ Pause'}</span><span class="btn o ${c1 ? 'bad' : ''}" data-a="suppr" data-id="${t.id}">${c1 ? 'Confirmer ?' : '🗑 Retirer'}</span><span class="btn o ${c2 ? 'bad' : ''}" data-a="suppr_data" data-id="${t.id}">${c2 ? 'Confirmer ?' : '🗑 + fichiers'}</span><span class="btn o" data-a="detail" data-id="${t.id}">ℹ️ Détails ${this._det[`${i.p}:${t.id}`] ? '▴' : '▾'}</span></div>${this._det[`${i.p}:${t.id}`] ? this._htmlDetail(t) : ''}</div></div>`;
     }).join('') || '<div class="sm">Aucun torrent.</div>';
     return `${l}<span class="btn o" style="margin-top:8px" data-a="actualiser">⟳ Actualiser</span>`;
+  }
+  _htmlDetail(t) {
+    const ln = (l, v) => `<div class="dl"><span>${l}</span><b>${v}</b></div>`;
+    const et = (t.labels || []).map((x) => `<span class="pill">${trmEsc(x)}</span>`).join(' ');
+    return `<div class="det">${ln('Dossier', trmEsc(t.download_dir || '–'))}${ln('Étiquettes', et || '–')}${ln('Ajouté le', trmDateHeure(t.added_date))}${ln('Terminé le', t.done_date && !/^1970|^0001/.test(t.done_date) ? trmDateHeure(t.done_date) : '–')}${ln('Identifiant', '#' + t.id)}${ln('État', trmEsc(TRM_TORRENT[t.status] || t.status))}</div>`;
   }
   _htmlAjout(i) {
     if (!i.entree) return '<div class="sm">Choisis l\'entrée de configuration de cette instance dans les réglages de la carte.</div>';
@@ -151,7 +167,7 @@ const TRM_CSS = `
 .row{padding:8px 0;border-top:1px solid var(--divider-color);font-size:13px}.row:first-child{border-top:0}
 .nom{display:block;word-break:break-word;font-size:13px}.sm{font-size:11px;color:var(--secondary-text-color);font-weight:600}.sm.ok{color:var(--success-color,#43a047);margin-top:6px}
 .bar{height:6px;border-radius:3px;background:var(--divider-color);overflow:hidden;margin:5px 0}.bar i{display:block;height:100%;background:var(--primary-color)}
-.acts{display:flex;flex-wrap:wrap;gap:6px}
+.acts{display:flex;flex-wrap:wrap;gap:6px}.evt{margin-top:8px;border:1px solid var(--divider-color);border-radius:8px;padding:7px 9px;font-size:12px}.nom2{word-break:break-all;margin-top:2px}.det{margin-top:6px;border-left:2px solid var(--divider-color);padding-left:8px}.dl{display:flex;justify-content:space-between;gap:10px;font-size:12px;padding:2px 0}.dl span{color:var(--secondary-text-color);font-weight:600;flex:none}.dl b{text-align:right;word-break:break-all;font-weight:700}
 .btn{display:inline-block;padding:7px 12px;border-radius:8px;background:var(--primary-color);color:var(--text-primary-color,#fff);font-weight:800;font-size:12px;cursor:pointer;text-align:center}
 .btn.o{background:none;border:1px solid var(--divider-color);color:var(--primary-text-color)}.btn.bad{border-color:var(--error-color,#e53935);color:var(--error-color,#e53935)}
 input{width:100%;box-sizing:border-box;border:1px solid var(--divider-color);border-radius:8px;padding:9px 10px;margin-bottom:8px;font-size:13px;background:transparent;color:var(--primary-text-color);user-select:text}

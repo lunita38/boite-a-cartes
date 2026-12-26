@@ -51,10 +51,10 @@ class AudiobookshelfCard extends HTMLElement {
   }
   _ids() {
     const sf = this._suffixe(), sv = this._serveur();
-    const l = [this._c.entity, `sensor.users_online_${sv}`, `sensor.listening_now_${sv}`, `update.server_${sv}`];
+    const l = [this._c.entity, `sensor.users_online_${sv}`, `sensor.users_${sv}`, `sensor.open_sessions_${sv}`, `binary_sensor.realtime_updates_${sv}`, `sensor.listening_now_${sv}`, `update.server_${sv}`, `update.${sv}`];
     ['today', 'this_week', 'this_month', 'this_year', 'all_time'].forEach((p) => l.push(`sensor.listening_${p}_${sf}`));
     this._biblios().forEach((b) => {
-      ['items', 'duration', 'size', 'issues', 'last_scan'].forEach((n) => l.push(`sensor.${n}_${b.slug}`));
+      ['items', 'duration', 'size', 'issues', 'last_scan', 'recently_added'].forEach((n) => l.push(`sensor.${n}_${b.slug}`));
       l.push(`binary_sensor.scanning_${b.slug}`);
     });
     return l;
@@ -108,15 +108,16 @@ ${chips}<div class="acts"><span class="btn" data-a="reprendre">▶ Reprendre${no
     const bib = this._biblios().map((b) => {
       const S = (n) => this._s(`sensor.${n}_${b.slug}`), sc = this._s(`binary_sensor.scanning_${b.slug}`), btn = `button.scan_library_${b.slug}`;
       const ls = S('last_scan'), d = ls && ls.state && ls.state.length > 8 ? new Date(ls.state).toLocaleDateString('fr-FR') : '–';
+      const ra = S('recently_added'), da = ra && ra.state && ra.state.length > 8 ? new Date(ra.state).toLocaleDateString('fr-FR') : '–';
       const pb = S('issues') && parseFloat(S('issues').state) > 0;
-      return `<div class="row"><div style="flex:1;min-width:0"><b>${absEsc(b.nom)}</b> ${sc && sc.state === 'on' ? '<span class="pill w">scan en cours</span>' : ''}${pb ? `<span class="pill b">${absN(S('issues'), 0)} problème(s)</span>` : ''}<div class="sm">${absN(S('items'), 0)} élément(s) · ${absH(S('duration'))} · ${absN(S('size'), 1)} Go</div><div class="sm">Dernier scan : ${d}</div></div><span class="btn o" data-a="scan" data-id="${btn}">⟳ Scanner</span></div>`;
+      return `<div class="row"><div style="flex:1;min-width:0"><b>${absEsc(b.nom)}</b> ${sc && sc.state === 'on' ? '<span class="pill w">scan en cours</span>' : ''}${pb ? `<span class="pill b">${absN(S('issues'), 0)} problème(s)</span>` : ''}<div class="sm">${absN(S('items'), 0)} élément(s) · ${absH(S('duration'))} · ${absN(S('size'), 1)} Go</div><div class="sm">Dernier scan : ${d} · dernier ajout : ${da}</div></div><span class="btn o ${sc && sc.state === 'on' ? 'occ' : ''}" data-a="scan" data-id="${btn}">${sc && sc.state === 'on' ? '⟳ Scan en cours…' : '⟳ Scanner'}</span></div>`;
     }).join('') || '<div class="sm">Aucune bibliothèque trouvée.</div>';
     const A = this._annee;
     const annee = this._anneeErr ? `<div class="sm">${absEsc(this._anneeErr)}</div>` : !A ? '<div class="sm">Chargement…</div>' : `<div class="grid">${t(A.books_finished, 'Livres finis', 'ok')}${t(A.sessions, 'Sessions')}${t(`${Math.round(A.hours)} h`, 'Écoutées', 'pri')}</div><div class="sp"></div><div class="sm">Livres ${Math.round(A.book_hours)} h · Podcasts ${Math.round(A.podcast_hours)} h${A.top_month ? ` · mois record : ${absEsc(A.top_month.name)} (${Math.round(A.top_month.hours)} h)` : ''}</div>${A.top_authors && A.top_authors.length ? `<div class="sm">Auteurs : ${A.top_authors.slice(0, 3).map((x) => absEsc(x.name || x)).join(', ')}</div>` : ''}`;
-    const up = this._s(`update.server_${sv}`);
-    const serveur = `<div class="sm">Version ${absEsc((up && up.attributes.installed_version) || '–')} ${up && up.state === 'on' ? `<span class="pill w">mise à jour ${absEsc(up.attributes.latest_version)}</span>` : '<span class="pill">à jour</span>'}</div><div class="sm">${absN(this._s(`sensor.users_online_${sv}`), 0)} en ligne · ${absN(this._s(`sensor.listening_now_${sv}`), 0)} écoute(nt) maintenant</div>`;
+    const up = this._s(`update.server_${sv}`), ui = this._s(`update.${sv}`), rt = this._s(`binary_sensor.realtime_updates_${sv}`);
+    const serveur = `<div class="sm">Version ${absEsc((up && up.attributes.installed_version) || '–')} ${up && up.state === 'on' ? `<span class="pill w">mise à jour ${absEsc(up.attributes.latest_version)}</span>` : '<span class="pill">à jour</span>'}</div><div class="sm">${absN(this._s(`sensor.users_${sv}`), 0)} utilisateur(s) · ${absN(this._s(`sensor.users_online_${sv}`), 0)} en ligne · ${absN(this._s(`sensor.listening_now_${sv}`), 0)} écoute(nt) maintenant</div><div class="sm">${absN(this._s(`sensor.open_sessions_${sv}`), 0)} session(s) ouverte(s) · temps réel : ${rt && rt.state === 'on' ? '<span class="pill">actif</span>' : '<span class="pill b">coupé</span>'}</div><div class="sm">Intégration : ${ui ? (ui.state === 'on' ? `<span class="pill w">mise à jour ${absEsc(ui.attributes.latest_version)}</span>` : `version ${absEsc(ui.attributes.installed_version || '–')} <span class="pill">à jour</span>`) : '–'}</div>`;
     const fold = (k, e, ti, inner) => `<div class="sec"><div class="hd s" data-a="fold" data-k="${k}"><span class="e">${e}</span>${ti}<span class="chev">${this._open[k] ? '▾' : '▸'}</span></div>${this._open[k] ? `<div class="in">${inner}</div>` : ''}</div>`;
-    this.shadowRoot.innerHTML = `<style>${ABS_CSS}</style><ha-card><div class="hd"><span class="e">🎧</span>${absEsc(this._c.title)}<span class="r">${enligne && absN(enligne, 0) !== '0' ? `<span class="pill">${absN(enligne, 0)} en ligne</span>` : ''}</span></div>${reprise}${stats}${fold('biblios', '📚', 'Bibliothèques', bib)}${fold('annee', '🏆', 'Année en revue', annee)}${fold('serveur', '🖥️', 'Serveur', serveur)}</ha-card>`;
+    this.shadowRoot.innerHTML = `<style>${ABS_CSS}</style><ha-card><div class="hd"><span class="e">🎧</span>${absEsc(this._c.title)}<span class="r">${this._biblios().some((b) => (this._s(`binary_sensor.scanning_${b.slug}`) || {}).state === 'on') ? '<span class="pill w">scan en cours</span> ' : ''}${enligne && absN(enligne, 0) !== '0' ? `<span class="pill">${absN(enligne, 0)} en ligne</span>` : ''}</span></div>${reprise}${stats}${fold('biblios', '📚', 'Bibliothèques', bib)}${fold('annee', '🏆', 'Année en revue', annee)}${fold('serveur', '🖥️', 'Serveur', serveur)}</ha-card>`;
   }
 }
 const ABS_CSS = `
@@ -136,7 +137,7 @@ const ABS_CSS = `
 .acts{display:flex;flex-wrap:wrap;gap:6px}.chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
 .chip{padding:6px 10px;border-radius:14px;border:1px solid var(--divider-color);font-size:12px;font-weight:700;cursor:pointer}.chip.on{border-color:var(--primary-color);color:var(--primary-color);background:color-mix(in srgb,var(--primary-color) 14%,transparent)}
 .btn{display:inline-block;padding:7px 12px;border-radius:8px;background:var(--primary-color);color:var(--text-primary-color,#fff);font-weight:800;font-size:12px;cursor:pointer;text-align:center}
-.btn.o{background:none;border:1px solid var(--divider-color);color:var(--primary-text-color)}.btn.bad{border-color:var(--error-color,#e53935);color:var(--error-color,#e53935)}
+.btn.o{background:none;border:1px solid var(--divider-color);color:var(--primary-text-color)}.btn.occ{border-color:var(--warning-color,#fb8c00);color:var(--warning-color,#fb8c00)}.btn.bad{border-color:var(--error-color,#e53935);color:var(--error-color,#e53935)}
 .hach{background:repeating-linear-gradient(135deg,transparent 0 6px,color-mix(in srgb,var(--secondary-text-color) 28%,transparent) 6px 8px);color:var(--secondary-text-color)}.zone{border:1px dashed var(--divider-color);border-radius:8px;padding:14px;text-align:center;margin:0 12px 12px}
 `;
 customElements.define('audiobookshelf-card', AudiobookshelfCard);
@@ -1581,6 +1582,15 @@ window.customCards.push({
 const SRR_DEFAUTS = { title: 'Seerr', plie_demandes: false, plie_recherche: true, plie_sorties: true, plie_problemes: true, plie_personnes: true, plie_souhaits: true, commande_lecture: 'rest_command.seerr_get', commande_demande: 'rest_command.seerr_demande', commande_action: 'rest_command.seerr_post', max_demandes: 100 };
 const SRR_IMG2 = 'https://image.tmdb.org/t/p/w185';
 const SRR_TYPES = { 1: 'Vidéo', 2: 'Audio', 3: 'Sous-titres', 4: 'Autre' };
+const srrTemps = (t) => { const m = /^(\d+):(\d+):(\d+)/.exec(t || ''); if (!m) return ''; const h = +m[1], mi = +m[2]; return h > 0 ? `${h} h ${String(mi).padStart(2, '0')}` : mi > 0 ? `${mi} min` : '< 1 min'; };
+const srrTaille = (o) => { const n = +o || 0; return n >= 1e9 ? (n / 1e9).toFixed(2).replace('.', ',') + ' Go' : n >= 1e6 ? Math.round(n / 1e6) + ' Mo' : Math.round(n / 1e3) + ' Ko'; };
+// avancement des téléchargements en cours d'une demande (downloadStatus / downloadStatus4k)
+function srrAvance(r) {
+  const L = (r.media && (r.is4k ? r.media.downloadStatus4k : r.media.downloadStatus)) || [];
+  if (!L.length) return null;
+  const tot = L.reduce((n, x) => n + (+x.size || 0), 0), reste = L.reduce((n, x) => n + (+x.sizeLeft || 0), 0);
+  return { items: L, pct: tot ? Math.max(0, Math.min(100, Math.round(((tot - reste) / tot) * 100))) : null, temps: srrTemps((L[0] || {}).timeLeft) };
+}
 const srrDate = (d) => (d ? new Date(d).toLocaleDateString('fr-FR') : '');
 const srrDateCourte = (d) => (d ? new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: '2-digit' }) : '');
 const SRR_IMG = 'https://image.tmdb.org/t/p/w92';
@@ -1779,14 +1789,15 @@ class SeerrCard extends HTMLElement {
       sn.forEach((n) => { const l = sl[sl.length - 1]; if (l && l[1] === n - 1) l[1] = n; else sl.push([n, n]); });
       const sx = sl.map((l) => (l[0] === l[1] ? 'S' + l[0] : `S${l[0]}-${l[1]}`)).join(', ');
       const serveur = (sv[x.type === 'tv' ? 'sonarr' : 'radarr'] || {})[x.serverId];
-      const url = x.media && (x.is4k ? x.media.serviceUrl4k : x.media.serviceUrl);
+      const url = x.media && (x.is4k ? x.media.serviceUrl4k : x.media.serviceUrl), jf = x.media && (x.is4k ? x.media.mediaUrl4k : x.media.mediaUrl), av = srrAvance(x);
       const st = srrStatut(x), btns = [];
       if (x.status === 1) btns.push(`<span class="btn s" data-a="approuver" data-id="${x.id}">✓ Approuver</span>`);
       if (x.status === 1) btns.push(`<span class="btn s ${this._conf === 'refus' + x.id ? 'b' : 'o'}" data-a="refuser" data-id="${x.id}">${this._conf === 'refus' + x.id ? 'Confirmer le refus ?' : '✕ Refuser'}</span>`);
       if ((x.status === 2 || x.status === 4) && st.cle !== 'dispo' && st.cle !== 'cours') btns.push(`<span class="btn s" data-a="relancer" data-id="${x.id}">⟳ Relancer</span>`);
       return `<div class="rq"><b>${x.is4k ? '4K' : 'HD'}${sx ? ' · ' + sx : ''}</b> <span class="sm">· demande n° ${x.id} · ${srrEsc(this._nomDe(x))} · ${srrDate(x.createdAt)}</span>
         <div class="sm">Profil choisi : <b>${srrEsc(x.profileName || '–')}</b>${serveur ? ' · ' + srrEsc(serveur) : ''}${x.rootFolder ? ' · ' + srrEsc(x.rootFolder) : ''}</div>
-        <div class="acts">${btns.join('')}${url ? `<a class="btn s o" href="${srrEsc(url)}" target="_blank" rel="noopener">↗ ${x.type === 'tv' ? 'Sonarr' : 'Radarr'}</a>` : ''}</div></div>`;
+        ${av ? `<div class="sm" style="margin-top:4px">Téléchargement${av.pct != null ? ' : <b>' + av.pct + ' %</b>' : ''}${av.temps ? ' · reste ' + av.temps : ''}</div>${av.pct != null ? `<div class="barre"><i style="width:${av.pct}%"></i></div>` : ''}${av.items.map((d) => `<div class="sm">${srrEsc(d.title || '')}${d.size ? ' · ' + srrTaille(d.size) : ''}${d.status ? ' · ' + srrEsc(d.status) : ''}</div>`).join('')}` : ''}
+        <div class="acts">${btns.join('')}${jf ? `<a class="btn s" href="${srrEsc(jf)}" target="_blank" rel="noopener">▶ Jellyfin</a>` : ''}${url ? `<a class="btn s o" href="${srrEsc(url)}" target="_blank" rel="noopener">↗ ${x.type === 'tv' ? 'Sonarr' : 'Radarr'}</a>` : ''}</div></div>`;
     }).join('') + (r0.media && r0.media.id ? (signal ? `<div class="rq"><b>⚠ Signaler un problème</b><div class="chips" style="margin:6px 0">${Object.keys(SRR_TYPES).map((k) => `<span class="chip ${+k === signal.t ? 'on' : ''}" data-a="sigtype" data-t="${k}">${SRR_TYPES[k]}</span>`).join('')}</div><input name="sigmsg" placeholder="Décris le problème…" autocomplete="off"><span class="btn" data-a="sigenv" data-m="${r0.media.id}">Envoyer</span></div>` : `<div class="acts"><span class="btn s o" data-a="signaler" data-k="${r0.type}${r0.media.tmdbId}">⚠ Signaler un problème</span></div>`) : '') + '</div>';
   }
 
@@ -1818,7 +1829,7 @@ class SeerrCard extends HTMLElement {
           const pills = g.map((x) => { const st = srrStatut(x); const sn2 = (x.seasons || []).map((y) => y.seasonNumber).filter((n) => n > 0).sort((a, b) => a - b), sl = [];
             sn2.forEach((n) => { const l = sl[sl.length - 1]; if (l && l[1] === n - 1) l[1] = n; else sl.push([n, n]); });
             const sx = sl.map((l) => (l[0] === l[1] ? 'S' + l[0] : `S${l[0]}-${l[1]}`)).join(', ');
-            return `<div class="st ${st.c}">${x.is4k ? '4K' : 'HD'}${sx ? ' · ' + sx : ''} · ${st.l}</div>`; }).join('');
+            const av = st.cle === 'cours' ? srrAvance(x) : null; return `<div class="st ${st.c}">${x.is4k ? '4K' : 'HD'}${sx ? ' · ' + sx : ''} · ${st.l}${av && av.pct != null ? ' ' + av.pct + ' %' : ''}</div>`; }).join('');
           return `<div class="row ${ouvert ? 'op' : ''}" data-a="ligne" data-k="${cle}">${this._poster(ti.p, [...new Set(g.map((x) => (x.is4k ? '4K' : 'HD')))].sort().reverse())}<div style="flex:1;min-width:0"><b class="nom">${srrEsc(ti.t || '…')}${ti.a ? ` <span class="sm">(${ti.a})</span>` : ''}</b><div class="sm">${r.type === 'tv' ? 'Série' : 'Film'}${qui ? ' · ' + srrEsc(qui) : ''}${date ? ' · ' + srrDate(date) : ''} · ${ouvert ? '▴' : '▾'}</div></div><div class="sts">${pills}</div></div>${ouvert ? this._detail(g, this._signal && this._signal.k === cle ? this._signal : null) : ''}`;
         }).join('') || '<div class="sm">Aucune demande dans cette catégorie.</div>') + (liste.length > 40 ? `<div class="sm">… et ${liste.length - 40} autres</div>` : '') +
         `<span class="btn o" style="margin-top:8px" data-a="actualiser">⟳ Actualiser</span>`;
@@ -3234,6 +3245,9 @@ const TRM_DEFAUTS = { title: 'Transmission', plie_torrents: true, plie_ajout: tr
 const TRM_STATUTS = { idle: 'Inactif', up_down: 'Échange', seeding: 'Partage', downloading: 'Téléchargement' };
 const TRM_TORRENT = { seeding: 'Partage', downloading: 'Téléchargement', stopped: 'Arrêté', paused: 'Arrêté', checking: 'Vérification', 'check pending': 'Vérification', 'download pending': 'En attente', 'seed pending': 'En attente' };
 const trmOk = (s) => s && s.state !== 'unavailable' && s.state !== 'unknown';
+const TRM_EVT = { started: 'Démarré', downloaded: 'Terminé', removed: 'Retiré' };
+const trmDateHeure = (d) => { const x = new Date(d); return isNaN(x) ? '–' : x.toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).replace(':', ' h '); };
+const trmDate = (d) => { const x = new Date(d); return isNaN(x) ? '–' : x.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }); };
 const trmNum = (s, d = 1) => { const n = parseFloat(s && s.state); return isNaN(n) ? '–' : n.toFixed(d).replace('.', ','); };
 const trmEsc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -3253,7 +3267,7 @@ class TransmissionGestionCard extends HTMLElement {
     });
     this._sel = Math.min(this._sel || 0, this._inst.length - 1);
     this._open = this._open || { torrents: !this._c.plie_torrents, ajout: !this._c.plie_ajout };
-    this._confirm = null; this._torrents = null; this._err = null; this._charge1 = false;
+    this._confirm = null; this._torrents = null; this._err = null; this._charge1 = false; this._det = this._det || {};
     if (!this.shadowRoot) {
       this.attachShadow({ mode: 'open' });
       this.shadowRoot.addEventListener('click', (e) => this._clic(e));
@@ -3265,8 +3279,8 @@ class TransmissionGestionCard extends HTMLElement {
     this._hass = h;
     if (!this._c) return;
     if (!this._charge1 && this._open.torrents) { this._charge1 = true; this._charge(); }
-    const sig = this._inst.map((i) => ['status', 'download_speed', 'upload_speed', 'active_torrents', 'completed_torrents', 'paused_torrents', 'session_ratio', 'available_disk_space']
-      .map((n) => (h.states[`sensor.${i.p}_${n}`] || {}).state).concat([(h.states[`switch.${i.p}_turtle_mode`] || {}).state, (h.states[`switch.${i.p}_switch`] || {}).state]).join(',')).join('|');
+    const sig = this._inst.map((i) => ['status', 'download_speed', 'upload_speed', 'active_torrents', 'completed_torrents', 'paused_torrents', 'started_torrents', 'session_ratio', 'session_download', 'session_upload', 'available_disk_space']
+      .map((n) => (h.states[`sensor.${i.p}_${n}`] || {}).state).concat([(h.states[`switch.${i.p}_turtle_mode`] || {}).state, (h.states[`switch.${i.p}_switch`] || {}).state, (h.states[`event.${i.p}_torrent`] || {}).state]).join(',')).join('|');
     if (sig !== this._sig) { this._sig = sig; this._maj(); }
   }
   connectedCallback() { this._timer = setInterval(() => { if (this._open && this._open.torrents && this._hass) this._charge(); }, (this._c ? this._c.auto_secondes : 15) * 1000); }
@@ -3299,6 +3313,7 @@ class TransmissionGestionCard extends HTMLElement {
     else if (a === 'tortue') this._hass.callService('switch', 'toggle', { entity_id: `switch.${i.p}_turtle_mode` });
     else if (a === 'tout') this._hass.callService('switch', 'toggle', { entity_id: `switch.${i.p}_switch` });
     else if (a === 'actualiser') this._charge();
+    else if (a === 'detail') { const k = `${i.p}:${el.dataset.id}`; this._det[k] = !this._det[k]; this._maj(true); }
     else if (a === 'start' || a === 'stop') { await this._action(a === 'start' ? 'start_torrent' : 'stop_torrent', { id: el.dataset.id }); setTimeout(() => this._charge(), 1200); }
     else if (a === 'suppr' || a === 'suppr_data') {
       const cle = a + el.dataset.id;
@@ -3334,7 +3349,14 @@ class TransmissionGestionCard extends HTMLElement {
     const tort = this._st(i, 'turtle_mode', 'switch'), sw = this._st(i, 'switch', 'switch');
     return `<div class="grid">${t(`${trmNum(d, 2)} <small>${u(d)}</small>`, '↓ Réception', 'pri')}${t(`${trmNum(up, 2)} <small>${u(up)}</small>`, '↑ Envoi', 'ok')}${t(trmNum(this._st(i, 'session_ratio'), 2), 'Ratio session')}</div>
 <div class="sp"></div><div class="grid">${t(trmNum(this._st(i, 'active_torrents'), 0), 'Actifs')}${t(trmNum(this._st(i, 'completed_torrents'), 0), 'Terminés', 'ok')}${t(trmNum(this._st(i, 'paused_torrents'), 0), 'Suspendus')}</div>
-<div class="sp"></div><div class="grid">${t(`${trmNum(disk, 0)} <small>${u(disk)}</small>`, 'Disque libre')}${t(tort && tort.state === 'on' ? '🐢 activé' : '🐢 off', 'Mode tortue', tort && tort.state === 'on' ? 'warn' : '', 'data-a="tortue"')}${t(sw && sw.state === 'on' ? '⏸ Tout' : '▶ Tout', sw && sw.state === 'on' ? 'Tout suspendre' : 'Tout reprendre', '', 'data-a="tout"')}</div>`;
+<div class="sp"></div><div class="grid">${t(`${trmNum(this._st(i, 'session_download'), 1)} <small>${u(this._st(i, 'session_download'))}</small>`, '↓ Session')}${t(`${trmNum(this._st(i, 'session_upload'), 1)} <small>${u(this._st(i, 'session_upload'))}</small>`, '↑ Session', 'ok')}${t(trmNum(this._st(i, 'started_torrents'), 0), 'Démarrés')}</div>
+<div class="sp"></div><div class="grid">${t(`${trmNum(disk, 0)} <small>${u(disk)}</small>`, 'Disque libre')}${t(tort && tort.state === 'on' ? '🐢 activé' : '🐢 off', 'Mode tortue', tort && tort.state === 'on' ? 'warn' : '', 'data-a="tortue"')}${t(sw && sw.state === 'on' ? '⏸ Tout' : '▶ Tout', sw && sw.state === 'on' ? 'Tout suspendre' : 'Tout reprendre', '', 'data-a="tout"')}</div>${this._evenement(i)}`;
+  }
+  _evenement(i) {
+    const e = this._st(i, 'torrent', 'event');
+    if (!trmOk(e)) return '';
+    const a = e.attributes || {}, ty = TRM_EVT[a.event_type] || a.event_type || 'Événement';
+    return `<div class="evt"><b>Dernier événement</b> · ${trmEsc(ty)} · ${trmDateHeure(e.state)}${a.name ? `<div class="sm nom2">${trmEsc(a.name)}</div>` : ''}</div>`;
   }
   _fold(k, e, titre, inner) {
     const o = this._open[k];
@@ -3348,9 +3370,14 @@ class TransmissionGestionCard extends HTMLElement {
       const pct = parseFloat(t.percent_done) || 0, pause = /stopped|paused/.test(t.status);
       const c1 = this._confirm === 'suppr' + t.id, c2 = this._confirm === 'suppr_data' + t.id;
       return `<div class="row"><div style="flex:1;min-width:0"><b class="nom">${trmEsc(t.name)}</b><div class="sm">${trmEsc(TRM_TORRENT[t.status] || t.status)} · ${trmEsc(t.percent_done)}${t.ratio ? ' · ratio ' + trmEsc(t.ratio) : ''}${t.eta ? ' · ' + trmEsc(t.eta) : ''}</div><div class="bar"><i style="width:${pct}%"></i></div>
-<div class="acts"><span class="btn o" data-a="${pause ? 'start' : 'stop'}" data-id="${t.id}">${pause ? '▶ Reprendre' : '⏸ Pause'}</span><span class="btn o ${c1 ? 'bad' : ''}" data-a="suppr" data-id="${t.id}">${c1 ? 'Confirmer ?' : '🗑 Retirer'}</span><span class="btn o ${c2 ? 'bad' : ''}" data-a="suppr_data" data-id="${t.id}">${c2 ? 'Confirmer ?' : '🗑 + fichiers'}</span></div></div></div>`;
+<div class="acts"><span class="btn o" data-a="${pause ? 'start' : 'stop'}" data-id="${t.id}">${pause ? '▶ Reprendre' : '⏸ Pause'}</span><span class="btn o ${c1 ? 'bad' : ''}" data-a="suppr" data-id="${t.id}">${c1 ? 'Confirmer ?' : '🗑 Retirer'}</span><span class="btn o ${c2 ? 'bad' : ''}" data-a="suppr_data" data-id="${t.id}">${c2 ? 'Confirmer ?' : '🗑 + fichiers'}</span><span class="btn o" data-a="detail" data-id="${t.id}">ℹ️ Détails ${this._det[`${i.p}:${t.id}`] ? '▴' : '▾'}</span></div>${this._det[`${i.p}:${t.id}`] ? this._htmlDetail(t) : ''}</div></div>`;
     }).join('') || '<div class="sm">Aucun torrent.</div>';
     return `${l}<span class="btn o" style="margin-top:8px" data-a="actualiser">⟳ Actualiser</span>`;
+  }
+  _htmlDetail(t) {
+    const ln = (l, v) => `<div class="dl"><span>${l}</span><b>${v}</b></div>`;
+    const et = (t.labels || []).map((x) => `<span class="pill">${trmEsc(x)}</span>`).join(' ');
+    return `<div class="det">${ln('Dossier', trmEsc(t.download_dir || '–'))}${ln('Étiquettes', et || '–')}${ln('Ajouté le', trmDateHeure(t.added_date))}${ln('Terminé le', t.done_date && !/^1970|^0001/.test(t.done_date) ? trmDateHeure(t.done_date) : '–')}${ln('Identifiant', '#' + t.id)}${ln('État', trmEsc(TRM_TORRENT[t.status] || t.status))}</div>`;
   }
   _htmlAjout(i) {
     if (!i.entree) return '<div class="sm">Choisis l\'entrée de configuration de cette instance dans les réglages de la carte.</div>';
@@ -3374,7 +3401,7 @@ const TRM_CSS = `
 .row{padding:8px 0;border-top:1px solid var(--divider-color);font-size:13px}.row:first-child{border-top:0}
 .nom{display:block;word-break:break-word;font-size:13px}.sm{font-size:11px;color:var(--secondary-text-color);font-weight:600}.sm.ok{color:var(--success-color,#43a047);margin-top:6px}
 .bar{height:6px;border-radius:3px;background:var(--divider-color);overflow:hidden;margin:5px 0}.bar i{display:block;height:100%;background:var(--primary-color)}
-.acts{display:flex;flex-wrap:wrap;gap:6px}
+.acts{display:flex;flex-wrap:wrap;gap:6px}.evt{margin-top:8px;border:1px solid var(--divider-color);border-radius:8px;padding:7px 9px;font-size:12px}.nom2{word-break:break-all;margin-top:2px}.det{margin-top:6px;border-left:2px solid var(--divider-color);padding-left:8px}.dl{display:flex;justify-content:space-between;gap:10px;font-size:12px;padding:2px 0}.dl span{color:var(--secondary-text-color);font-weight:600;flex:none}.dl b{text-align:right;word-break:break-all;font-weight:700}
 .btn{display:inline-block;padding:7px 12px;border-radius:8px;background:var(--primary-color);color:var(--text-primary-color,#fff);font-weight:800;font-size:12px;cursor:pointer;text-align:center}
 .btn.o{background:none;border:1px solid var(--divider-color);color:var(--primary-text-color)}.btn.bad{border-color:var(--error-color,#e53935);color:var(--error-color,#e53935)}
 input{width:100%;box-sizing:border-box;border:1px solid var(--divider-color);border-radius:8px;padding:9px 10px;margin-bottom:8px;font-size:13px;background:transparent;color:var(--primary-text-color);user-select:text}

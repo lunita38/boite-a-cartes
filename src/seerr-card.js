@@ -8,6 +8,15 @@
 const SRR_DEFAUTS = { title: 'Seerr', plie_demandes: false, plie_recherche: true, plie_sorties: true, plie_problemes: true, plie_personnes: true, plie_souhaits: true, commande_lecture: 'rest_command.seerr_get', commande_demande: 'rest_command.seerr_demande', commande_action: 'rest_command.seerr_post', max_demandes: 100 };
 const SRR_IMG2 = 'https://image.tmdb.org/t/p/w185';
 const SRR_TYPES = { 1: 'Vidéo', 2: 'Audio', 3: 'Sous-titres', 4: 'Autre' };
+const srrTemps = (t) => { const m = /^(\d+):(\d+):(\d+)/.exec(t || ''); if (!m) return ''; const h = +m[1], mi = +m[2]; return h > 0 ? `${h} h ${String(mi).padStart(2, '0')}` : mi > 0 ? `${mi} min` : '< 1 min'; };
+const srrTaille = (o) => { const n = +o || 0; return n >= 1e9 ? (n / 1e9).toFixed(2).replace('.', ',') + ' Go' : n >= 1e6 ? Math.round(n / 1e6) + ' Mo' : Math.round(n / 1e3) + ' Ko'; };
+// avancement des téléchargements en cours d'une demande (downloadStatus / downloadStatus4k)
+function srrAvance(r) {
+  const L = (r.media && (r.is4k ? r.media.downloadStatus4k : r.media.downloadStatus)) || [];
+  if (!L.length) return null;
+  const tot = L.reduce((n, x) => n + (+x.size || 0), 0), reste = L.reduce((n, x) => n + (+x.sizeLeft || 0), 0);
+  return { items: L, pct: tot ? Math.max(0, Math.min(100, Math.round(((tot - reste) / tot) * 100))) : null, temps: srrTemps((L[0] || {}).timeLeft) };
+}
 const srrDate = (d) => (d ? new Date(d).toLocaleDateString('fr-FR') : '');
 const srrDateCourte = (d) => (d ? new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: '2-digit' }) : '');
 const SRR_IMG = 'https://image.tmdb.org/t/p/w92';
@@ -206,14 +215,15 @@ class SeerrCard extends HTMLElement {
       sn.forEach((n) => { const l = sl[sl.length - 1]; if (l && l[1] === n - 1) l[1] = n; else sl.push([n, n]); });
       const sx = sl.map((l) => (l[0] === l[1] ? 'S' + l[0] : `S${l[0]}-${l[1]}`)).join(', ');
       const serveur = (sv[x.type === 'tv' ? 'sonarr' : 'radarr'] || {})[x.serverId];
-      const url = x.media && (x.is4k ? x.media.serviceUrl4k : x.media.serviceUrl);
+      const url = x.media && (x.is4k ? x.media.serviceUrl4k : x.media.serviceUrl), jf = x.media && (x.is4k ? x.media.mediaUrl4k : x.media.mediaUrl), av = srrAvance(x);
       const st = srrStatut(x), btns = [];
       if (x.status === 1) btns.push(`<span class="btn s" data-a="approuver" data-id="${x.id}">✓ Approuver</span>`);
       if (x.status === 1) btns.push(`<span class="btn s ${this._conf === 'refus' + x.id ? 'b' : 'o'}" data-a="refuser" data-id="${x.id}">${this._conf === 'refus' + x.id ? 'Confirmer le refus ?' : '✕ Refuser'}</span>`);
       if ((x.status === 2 || x.status === 4) && st.cle !== 'dispo' && st.cle !== 'cours') btns.push(`<span class="btn s" data-a="relancer" data-id="${x.id}">⟳ Relancer</span>`);
       return `<div class="rq"><b>${x.is4k ? '4K' : 'HD'}${sx ? ' · ' + sx : ''}</b> <span class="sm">· demande n° ${x.id} · ${srrEsc(this._nomDe(x))} · ${srrDate(x.createdAt)}</span>
         <div class="sm">Profil choisi : <b>${srrEsc(x.profileName || '–')}</b>${serveur ? ' · ' + srrEsc(serveur) : ''}${x.rootFolder ? ' · ' + srrEsc(x.rootFolder) : ''}</div>
-        <div class="acts">${btns.join('')}${url ? `<a class="btn s o" href="${srrEsc(url)}" target="_blank" rel="noopener">↗ ${x.type === 'tv' ? 'Sonarr' : 'Radarr'}</a>` : ''}</div></div>`;
+        ${av ? `<div class="sm" style="margin-top:4px">Téléchargement${av.pct != null ? ' : <b>' + av.pct + ' %</b>' : ''}${av.temps ? ' · reste ' + av.temps : ''}</div>${av.pct != null ? `<div class="barre"><i style="width:${av.pct}%"></i></div>` : ''}${av.items.map((d) => `<div class="sm">${srrEsc(d.title || '')}${d.size ? ' · ' + srrTaille(d.size) : ''}${d.status ? ' · ' + srrEsc(d.status) : ''}</div>`).join('')}` : ''}
+        <div class="acts">${btns.join('')}${jf ? `<a class="btn s" href="${srrEsc(jf)}" target="_blank" rel="noopener">▶ Jellyfin</a>` : ''}${url ? `<a class="btn s o" href="${srrEsc(url)}" target="_blank" rel="noopener">↗ ${x.type === 'tv' ? 'Sonarr' : 'Radarr'}</a>` : ''}</div></div>`;
     }).join('') + (r0.media && r0.media.id ? (signal ? `<div class="rq"><b>⚠ Signaler un problème</b><div class="chips" style="margin:6px 0">${Object.keys(SRR_TYPES).map((k) => `<span class="chip ${+k === signal.t ? 'on' : ''}" data-a="sigtype" data-t="${k}">${SRR_TYPES[k]}</span>`).join('')}</div><input name="sigmsg" placeholder="Décris le problème…" autocomplete="off"><span class="btn" data-a="sigenv" data-m="${r0.media.id}">Envoyer</span></div>` : `<div class="acts"><span class="btn s o" data-a="signaler" data-k="${r0.type}${r0.media.tmdbId}">⚠ Signaler un problème</span></div>`) : '') + '</div>';
   }
 
@@ -245,7 +255,7 @@ class SeerrCard extends HTMLElement {
           const pills = g.map((x) => { const st = srrStatut(x); const sn2 = (x.seasons || []).map((y) => y.seasonNumber).filter((n) => n > 0).sort((a, b) => a - b), sl = [];
             sn2.forEach((n) => { const l = sl[sl.length - 1]; if (l && l[1] === n - 1) l[1] = n; else sl.push([n, n]); });
             const sx = sl.map((l) => (l[0] === l[1] ? 'S' + l[0] : `S${l[0]}-${l[1]}`)).join(', ');
-            return `<div class="st ${st.c}">${x.is4k ? '4K' : 'HD'}${sx ? ' · ' + sx : ''} · ${st.l}</div>`; }).join('');
+            const av = st.cle === 'cours' ? srrAvance(x) : null; return `<div class="st ${st.c}">${x.is4k ? '4K' : 'HD'}${sx ? ' · ' + sx : ''} · ${st.l}${av && av.pct != null ? ' ' + av.pct + ' %' : ''}</div>`; }).join('');
           return `<div class="row ${ouvert ? 'op' : ''}" data-a="ligne" data-k="${cle}">${this._poster(ti.p, [...new Set(g.map((x) => (x.is4k ? '4K' : 'HD')))].sort().reverse())}<div style="flex:1;min-width:0"><b class="nom">${srrEsc(ti.t || '…')}${ti.a ? ` <span class="sm">(${ti.a})</span>` : ''}</b><div class="sm">${r.type === 'tv' ? 'Série' : 'Film'}${qui ? ' · ' + srrEsc(qui) : ''}${date ? ' · ' + srrDate(date) : ''} · ${ouvert ? '▴' : '▾'}</div></div><div class="sts">${pills}</div></div>${ouvert ? this._detail(g, this._signal && this._signal.k === cle ? this._signal : null) : ''}`;
         }).join('') || '<div class="sm">Aucune demande dans cette catégorie.</div>') + (liste.length > 40 ? `<div class="sm">… et ${liste.length - 40} autres</div>` : '') +
         `<span class="btn o" style="margin-top:8px" data-a="actualiser">⟳ Actualiser</span>`;
