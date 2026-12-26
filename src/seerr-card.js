@@ -12,18 +12,21 @@ const srrEsc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&
 // Demande : 1 à valider, 2 approuvée, 3 refusée, 4 échec, 5 terminée.
 // Média : 1 inconnu, 2 en attente, 3 en cours, 4 partiel, 5 disponible, 6 bloqué, 7 supprimé.
 function srrStatut(r) {
-  const m = r.media && r.media.status;
+  const k = !!r.is4k, m = r.media && (k ? r.media.status4k : r.media.status);
+  const dl = r.media && (k ? r.media.downloadStatus4k : r.media.downloadStatus);
   if (r.status === 3) return { cle: 'refusee', l: 'Refusée', c: 'b' };
   if (r.status === 4) return { cle: 'refusee', l: 'Échec', c: 'b' };
   if (m === 5) return { cle: 'dispo', l: 'Disponible', c: '' };
   if (m === 4) return { cle: 'dispo', l: 'Partiel', c: 'w' };
   if (m === 7 || (m === 1 && r.status === 5)) return { cle: 'supprime', l: 'Supprimé', c: 'g' };
   if (m === 6) return { cle: 'supprime', l: 'Bloqué', c: 'b' };
-  if (m === 3) return { cle: 'cours', l: 'En cours', c: 'p' };
-  if (m === 2 || r.status === 1 || r.status === 2) return { cle: 'attente', l: 'En attente', c: 'w' };
+  if (m === 3) return dl && dl.length ? { cle: 'cours', l: 'Téléchargement', c: 'p' } : { cle: 'recherche', l: 'Pas encore trouvé', c: 'w' };
+  if (r.status === 1) return { cle: 'attente', l: 'À valider', c: 'w' };
+  if (m === 2 || r.status === 2) return { cle: 'attente', l: 'Envoyée', c: 'w' };
   return { cle: 'inconnu', l: 'Inconnu', c: 'g' };
 }
-const SRR_FILTRES = [['toutes', 'Toutes'], ['cours', 'En cours'], ['attente', 'En attente'], ['dispo', 'Disponibles'], ['supprime', 'Supprimées']];
+const SRR_FILTRES = [['toutes', 'Toutes'], ['recherche', 'Pas trouvé'], ['cours', 'Téléchargement'], ['attente', 'En attente'], ['dispo', 'Disponibles'], ['supprime', 'Supprimées']];
+const SRR_QUALITES = [['toutes', 'HD + 4K'], ['hd', 'HD'], ['4k', '4K']];
 
 class SeerrCard extends HTMLElement {
   static getConfigElement() { return document.createElement('seerr-card-editor'); }
@@ -31,7 +34,7 @@ class SeerrCard extends HTMLElement {
   setConfig(config) {
     this._c = Object.assign({}, SRR_DEFAUTS, config || {});
     this._open = this._open || { demandes: !this._c.plie_demandes, recherche: !this._c.plie_recherche };
-    this._filtre = this._filtre || 'cours';
+    this._filtre = this._filtre || 'recherche'; this._qual = this._qual || 'toutes';
     this._titres = this._titres || this._lireCache();
     if (!this.shadowRoot) { this.attachShadow({ mode: 'open' }); this.shadowRoot.addEventListener('click', (e) => this._clic(e)); this.shadowRoot.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.name === 'q') this._chercher(); }); }
     if (this._hass) this._maj();
@@ -100,12 +103,13 @@ class SeerrCard extends HTMLElement {
     const a = el.dataset.a;
     if (a === 'fold') { this._open[el.dataset.k] = !this._open[el.dataset.k]; this._maj(); }
     else if (a === 'filtre') { this._filtre = el.dataset.f; this._maj(); }
+    else if (a === 'qual') { this._qual = el.dataset.q; this._maj(); }
     else if (a === 'actualiser') this._charge();
     else if (a === 'chercher') this._chercher();
     else if (a === 'demander') {
       const [d, s] = this._c.commande_demande.split('.');
       try {
-        const r = await this._hass.callWS({ type: 'call_service', domain: d, service: s, service_data: { media_type: el.dataset.t, media_id: +el.dataset.id }, return_response: true });
+        const r = await this._hass.callWS({ type: 'call_service', domain: d, service: s, service_data: { media_type: el.dataset.t, media_id: +el.dataset.id, is4k: el.dataset.k === '1' }, return_response: true });
         const st = r.response && r.response.status;
         this._msg = st && st >= 400 ? `Seerr a refusé la demande (${st}).` : 'Demande envoyée ✓';
       } catch (err) { this._msg = 'Échec : ' + (err.message || err); }
@@ -117,33 +121,35 @@ class SeerrCard extends HTMLElement {
     if (!this._hass || !this._c) return;
     const sr = this.shadowRoot, foc = sr.querySelector('input:focus'), val = foc ? foc.value : null;
     const S = this._hass.states, sn = (n) => { const s = S[`sensor.seerr_${n}`]; return s && !isNaN(parseFloat(s.state)) ? parseInt(s.state, 10) : null; };
-    const D = this._demandes, cnt = { cours: 0, attente: 0, dispo: 0, supprime: 0, refusee: 0, inconnu: 0 };
-    if (D) D.forEach((r) => { cnt[srrStatut(r).cle]++; });
-    const films = D ? D.filter((r) => r.type === 'movie').length : sn('movie_requests'), series = D ? D.filter((r) => r.type === 'tv').length : sn('tv_requests');
-    const tot = D ? D.length : sn('total_requests');
+    const D = this._demandes, cnt = { recherche: 0, cours: 0, attente: 0, dispo: 0, supprime: 0, refusee: 0, inconnu: 0 };
+    const qok = (r) => this._qual === 'toutes' || (this._qual === '4k') === !!r.is4k;
+    if (D) D.filter(qok).forEach((r) => { cnt[srrStatut(r).cle]++; });
+    const films = D ? D.filter((r) => qok(r) && r.type === 'movie').length : sn('movie_requests'), series = D ? D.filter((r) => qok(r) && r.type === 'tv').length : sn('tv_requests');
+    const tot = D ? D.filter(qok).length : sn('total_requests');
     const v = (x) => (x == null ? '–' : x);
     const t = (val2, l, c = '') => `<div class="t ${c}"><b>${v(val2)}</b><span>${l}</span></div>`;
     const pb = sn('total_issues');
     const pastille = pb ? `<span class="pill b">${pb} problème(s)</span>` : '<span class="pill">0 problème</span>';
-    const tuiles = `<div class="in"><div class="grid">${t(tot, 'Total')}${t(films, 'Films')}${t(series, 'Séries')}</div><div class="sp"></div><div class="grid">${t(D ? cnt.attente : sn('pending_requests'), 'En attente', 'warn')}${t(D ? cnt.cours : sn('processing_requests'), 'En cours', 'pri')}${t(D ? cnt.dispo : sn('available_requests'), 'Disponibles', 'ok')}</div>${D && (cnt.supprime || cnt.refusee || cnt.inconnu) ? `<div class="sm" style="margin-top:6px">Supprimés ${cnt.supprime} · refusées ${cnt.refusee}${cnt.inconnu ? ' · inconnu ' + cnt.inconnu : ''}</div>` : ''}${this._err ? '' : !D ? '<div class="sm" style="margin-top:6px">Compteurs de l’intégration (statut réel en cours de lecture…)</div>' : ''}</div>`;
+    const tuiles = `<div class="in"><div class="grid">${t(tot, 'Total')}${t(films, 'Films')}${t(series, 'Séries')}</div><div class="sp"></div><div class="grid">${t(D ? cnt.recherche : sn('processing_requests'), 'Pas trouvé', 'warn')}${t(D ? cnt.cours : '–', 'Téléchargement', 'pri')}${t(D ? cnt.dispo : sn('available_requests'), 'Disponibles', 'ok')}</div>${D ? `<div class="sm" style="margin-top:6px">En attente ${cnt.attente} · supprimés ${cnt.supprime} · refusées ${cnt.refusee}${cnt.inconnu ? ' · inconnu ' + cnt.inconnu : ''}</div>` : ''}${this._err ? '' : !D ? '<div class="sm" style="margin-top:6px">Compteurs de l’intégration (statut réel en cours de lecture…)</div>' : ''}</div>`;
     let demandes;
     if (this._err) demandes = `<div class="hach zone">${srrEsc(this._err)}</div><span class="btn o" style="margin-top:8px" data-a="actualiser">⟳ Réessayer</span>`;
     else if (!D) demandes = '<div class="sm">Chargement…</div>';
     else {
-      const liste = D.filter((r) => this._filtre === 'toutes' || srrStatut(r).cle === this._filtre);
-      demandes = `<div class="chips">${SRR_FILTRES.map(([k, l]) => `<span class="chip ${k === this._filtre ? 'on' : ''}" data-a="filtre" data-f="${k}">${l}${k !== 'toutes' ? ' ' + (cnt[k] || 0) : ''}</span>`).join('')}</div>` +
+      const liste = D.filter((r) => qok(r) && (this._filtre === 'toutes' || srrStatut(r).cle === this._filtre));
+      demandes = `<div class="chips">${SRR_QUALITES.map(([k, l]) => `<span class="chip ${k === this._qual ? 'on' : ''}" data-a="qual" data-q="${k}">${l}</span>`).join('')}</div><div class="chips">${SRR_FILTRES.map(([k, l]) => `<span class="chip ${k === this._filtre ? 'on' : ''}" data-a="filtre" data-f="${k}">${l}${k !== 'toutes' ? ' ' + (cnt[k] || 0) : ''}</span>`).join('')}</div>` +
         (liste.slice(0, 40).map((r) => {
           const ti = (r.media && this._titres[`${r.type}${r.media.tmdbId}`]) || {}, st = srrStatut(r);
           const qui = r.requestedBy && (r.requestedBy.displayName || r.requestedBy.username), date = r.updatedAt || r.createdAt;
-          return `<div class="row">${this._poster(ti.p)}<div style="flex:1;min-width:0"><b class="nom">${srrEsc(ti.t || '…')}${ti.a ? ` <span class="sm">(${ti.a})</span>` : ''}</b><div class="sm">${r.type === 'tv' ? 'Série' : 'Film'}${qui ? ' · ' + srrEsc(qui) : ''}${date ? ' · ' + new Date(date).toLocaleDateString('fr-FR') : ''}</div></div><span class="pill ${st.c}">${st.l}</span></div>`;
+          return `<div class="row">${this._poster(ti.p)}<div style="flex:1;min-width:0"><b class="nom">${srrEsc(ti.t || '…')} <span class="pill ${r.is4k ? 'p' : 'g'}">${r.is4k ? '4K' : 'HD'}</span>${ti.a ? ` <span class="sm">(${ti.a})</span>` : ''}</b><div class="sm">${r.type === 'tv' ? 'Série' : 'Film'}${qui ? ' · ' + srrEsc(qui) : ''}${date ? ' · ' + new Date(date).toLocaleDateString('fr-FR') : ''}</div></div><span class="pill ${st.c}">${st.l}</span></div>`;
         }).join('') || '<div class="sm">Aucune demande dans cette catégorie.</div>') + (liste.length > 40 ? `<div class="sm">… et ${liste.length - 40} autres</div>` : '') +
         `<span class="btn o" style="margin-top:8px" data-a="actualiser">⟳ Actualiser</span>`;
     }
     let rech = `<input name="q" placeholder="Chercher un film ou une série…" autocomplete="off"><span class="btn" data-a="chercher">🔍 Chercher</span>`;
     if (this._recherche === 'charge') rech += '<div class="sm" style="margin-top:8px">Recherche…</div>';
     else if (Array.isArray(this._recherche)) rech += (this._recherche.map((x) => {
-      const ms = x.mediaInfo && x.mediaInfo.status, dej = ms >= 2 && ms <= 5, lab = { 2: 'En attente', 3: 'En cours', 4: 'Partiel', 5: 'Disponible' }[ms];
-      return `<div class="row">${this._poster(x.posterPath)}<div style="flex:1;min-width:0"><b class="nom">${srrEsc(x.title || x.name)}</b><div class="sm">${x.mediaType === 'tv' ? 'Série' : 'Film'} · ${String(x.releaseDate || x.firstAirDate || '').slice(0, 4) || '–'}</div></div>${dej ? `<span class="pill ${ms === 5 ? '' : 'p'}">${lab}</span>` : `<span class="btn" data-a="demander" data-t="${x.mediaType}" data-id="${x.id}">＋ Demander</span>`}</div>`;
+      const lab = { 2: 'En attente', 3: 'Demandé', 4: 'Partiel', 5: 'Disponible' };
+      const q = (k) => { const ms = x.mediaInfo && (k ? x.mediaInfo.status4k : x.mediaInfo.status); return ms >= 2 && ms <= 5 ? `<span class="pill ${ms === 5 ? '' : 'p'}">${k ? '4K' : 'HD'} · ${lab[ms]}</span>` : `<span class="btn" data-a="demander" data-t="${x.mediaType}" data-id="${x.id}" data-k="${k ? 1 : 0}">＋ ${k ? '4K' : 'HD'}</span>`; };
+      return `<div class="row">${this._poster(x.posterPath)}<div style="flex:1;min-width:0"><b class="nom">${srrEsc(x.title || x.name)}</b><div class="sm">${x.mediaType === 'tv' ? 'Série' : 'Film'} · ${String(x.releaseDate || x.firstAirDate || '').slice(0, 4) || '–'}</div></div><div style="display:flex;flex-direction:column;gap:4px;align-items:flex-end">${q(false)}${q(true)}</div></div>`;
     }).join('') || '<div class="sm" style="margin-top:8px">Aucun résultat.</div>');
     if (this._msg) rech += `<div class="sm ok">${srrEsc(this._msg)}</div>`;
     const fold = (k, e, ti, inner) => `<div class="sec"><div class="hd s" data-a="fold" data-k="${k}"><span class="e">${e}</span>${ti}<span class="chev">${this._open[k] ? '▾' : '▸'}</span></div>${this._open[k] ? `<div class="in">${inner}</div>` : ''}</div>`;
