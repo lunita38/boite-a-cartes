@@ -1,5 +1,191 @@
-/* boite-a-cartes 1.2.4 — fichier généré par scripts/build.sh, ne pas modifier à la main */
-window.BOITE_A_CARTES_VERSION = "1.2.4";
+/* boite-a-cartes 1.3.0 — fichier généré par scripts/build.sh, ne pas modifier à la main */
+window.BOITE_A_CARTES_VERSION = "1.3.0";
+
+/* ===== audiobookshelf-card.js ===== */
+(() => {
+/*
+ * audiobookshelf-card — écoute, bibliothèques et serveur Audiobookshelf (intégration audiobookshelf_plus).
+ * Tout est retrouvé à partir du lecteur de l'utilisateur (ex. media_player.audiobookshelf_plus_luna) :
+ * le suffixe donne les capteurs d'écoute, les capteurs « items_* » donnent les bibliothèques.
+ * Actions : reprendre l'écoute sur une enceinte, scanner une bibliothèque, année en revue,
+ * effacer la progression du dernier élément (avec confirmation).
+ */
+const ABS_DEFAUTS = { title: 'Audiobookshelf', plie_biblios: false, plie_annee: true, plie_serveur: true };
+const absOk = (s) => s && s.state !== 'unavailable' && s.state !== 'unknown';
+const absN = (s, d = 1) => { const n = parseFloat(s && s.state); return isNaN(n) ? '–' : n.toFixed(d).replace('.', ','); };
+const absH = (s) => { const n = parseFloat(s && s.state); if (isNaN(n)) return '–'; if (n < 1) return `${Math.round(n * 60)} min`; return `${n.toFixed(n < 10 ? 1 : 0).replace('.', ',')} h`; };
+const absHM = (sec) => { const m = Math.round((sec || 0) / 60); return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}` : `${m} min`; };
+const absEsc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+class AudiobookshelfCard extends HTMLElement {
+  static getConfigElement() { return document.createElement('audiobookshelf-card-editor'); }
+  static getStubConfig(hass) {
+    const e = Object.keys((hass && hass.states) || {}).find((k) => /^media_player\.audiobookshelf/.test(k));
+    return { entity: e || 'media_player.audiobookshelf_plus_luna' };
+  }
+  setConfig(config) {
+    if (!config || !config.entity) throw new Error("Choisis le lecteur Audiobookshelf de l'utilisateur (entity).");
+    this._c = Object.assign({}, ABS_DEFAUTS, config);
+    this._open = this._open || { biblios: !this._c.plie_biblios, annee: !this._c.plie_annee, serveur: !this._c.plie_serveur };
+    this._confirm = null;
+    if (!this.shadowRoot) { this.attachShadow({ mode: 'open' }); this.shadowRoot.addEventListener('click', (e) => this._clic(e)); }
+    if (this._hass) this._maj();
+  }
+  getCardSize() { return 7; }
+  set hass(h) {
+    this._hass = h;
+    if (!this._c) return;
+    if (!this._annee1 && this._open.annee) { this._annee1 = true; this._chargeAnnee(); }
+    const ids = this._ids();
+    const sig = ids.map((i) => { const s = h.states[i]; return s ? s.state + (i === this._c.entity ? JSON.stringify(s.attributes.last_position) + s.attributes.last_title : '') : ''; }).join('|');
+    if (sig !== this._sig) { this._sig = sig; this._maj(); }
+  }
+  _suffixe() { return this._c.entity.replace(/^media_player\./, ''); }
+  _serveur() { return this._c.serveur || this._suffixe().replace(/_[^_]+$/, ''); }
+  _biblios() {
+    const S = this._hass.states;
+    return Object.keys(S).filter((k) => /^sensor\.items_/.test(k) && S[k].attributes.friendly_name && /Items$/.test(S[k].attributes.friendly_name)).map((k) => {
+      const slug = k.replace('sensor.items_', '');
+      return { slug, nom: S[k].attributes.friendly_name.replace(/ Items$/, ''), items: S[k] };
+    });
+  }
+  _ids() {
+    const sf = this._suffixe(), sv = this._serveur();
+    const l = [this._c.entity, `sensor.users_online_${sv}`, `sensor.users_${sv}`, `sensor.open_sessions_${sv}`, `binary_sensor.realtime_updates_${sv}`, `sensor.listening_now_${sv}`, `update.server_${sv}`, `update.${sv}`];
+    ['today', 'this_week', 'this_month', 'this_year', 'all_time'].forEach((p) => l.push(`sensor.listening_${p}_${sf}`));
+    this._biblios().forEach((b) => {
+      ['items', 'duration', 'size', 'issues', 'last_scan', 'recently_added'].forEach((n) => l.push(`sensor.${n}_${b.slug}`));
+      l.push(`binary_sensor.scanning_${b.slug}`);
+    });
+    return l;
+  }
+  _s(id) { return this._hass.states[id]; }
+
+  async _clic(e) {
+    const el = e.composedPath().find((n) => n.dataset && n.dataset.a);
+    if (!el) return;
+    const a = el.dataset.a, h = this._hass;
+    if (a === 'fold') { this._open[el.dataset.k] = !this._open[el.dataset.k]; this._maj(); if (el.dataset.k === 'annee' && this._open.annee && !this._annee) this._chargeAnnee(); }
+    else if (a === 'enceinte') { this._enceinte = el.dataset.id; this._maj(); }
+    else if (a === 'reprendre') {
+      const cible = this._enceinte || (this._c.enceintes || [])[0] || this._c.enceinte;
+      if (!cible) { this._msg = 'Choisis une enceinte.'; this._maj(); return; }
+      try { await h.callService('audiobookshelf_plus', 'continue_listening', { entity_id: cible }); this._msg = 'Lecture lancée ✓'; } catch (err) { this._msg = 'Échec : ' + (err.message || err); }
+      this._maj(); setTimeout(() => { this._msg = null; this._maj(); }, 2500);
+    } else if (a === 'scan') h.callService('button', 'press', { entity_id: el.dataset.id });
+    else if (a === 'efface') {
+      if (this._confirm !== 'efface') { this._confirm = 'efface'; this._maj(); clearTimeout(this._tc); this._tc = setTimeout(() => { this._confirm = null; this._maj(); }, 5000); return; }
+      this._confirm = null;
+      const m = /\/cover\/[^/]+\/([^/?]+)/.exec((this._s(this._c.entity).attributes.last_cover) || '');
+      if (m) { await h.callService('audiobookshelf_plus', 'remove_progress', { item_id: m[1] }); this._msg = 'Progression effacée ✓'; setTimeout(() => { this._msg = null; this._maj(); }, 2500); }
+      this._maj();
+    }
+  }
+  // derniers éléments ajoutés à une bibliothèque : attribut « data » du capteur recently_added (les 10 derniers)
+  _derniers(b, ra) {
+    const L = ((ra && ra.attributes && ra.attributes.data) || []).filter((x) => x && x.title);
+    if (!L.length) return '';
+    const k = 'ajouts_' + b.slug, ouv = this._open[k];
+    const corps = ouv ? `<div class="ajouts">${L.map((x) => {
+      const info = [x.author, x.narrator ? 'lu par ' + x.narrator : '', x.series].filter(Boolean).map(absEsc).join(' · ');
+      const d = x.aired || x.airdate, dt = d ? new Date(d).toLocaleDateString('fr-FR') : '';
+      return `<div class="aj"><div class="cv">${x.poster ? `<img src="${absEsc(x.poster)}" loading="lazy" onerror="this.remove()">` : '📖'}</div><div style="flex:1;min-width:0"><b class="nom">${absEsc(x.title)}</b>${info ? `<div class="sm">${info}</div>` : ''}<div class="sm">${[dt ? 'ajouté le ' + dt : '', x.genres ? absEsc(String(x.genres).replace(/:/g, ' › ')) : ''].filter(Boolean).join(' · ')}</div></div>${x.deep_link ? `<a class="btn o s" href="${absEsc(x.deep_link)}" target="_blank" rel="noopener">↗</a>` : ''}</div>`;
+    }).join('')}</div>` : '';
+    return `<div class="rowaj"><span class="btn o s" data-a="fold" data-k="${k}">🆕 Derniers ajouts (${L.length}) ${ouv ? '▴' : '▾'}</span>${corps}</div>`;
+  }
+  async _chargeAnnee() {
+    try {
+      const r = await this._hass.callWS({ type: 'call_service', domain: 'audiobookshelf_plus', service: 'get_year_in_review', service_data: {}, return_response: true });
+      this._annee = r.response; this._anneeErr = null;
+    } catch (e) { this._anneeErr = 'Lecture impossible : ' + (e.message || e); }
+    this._maj();
+  }
+
+  _maj() {
+    if (!this._hass || !this._c) return;
+    const h = this._hass, sf = this._suffixe(), sv = this._serveur();
+    const lec = this._s(this._c.entity);
+    if (!absOk(lec) && !lec) { this.shadowRoot.innerHTML = `<style>${ABS_CSS}</style><ha-card><div class="hd"><span class="e">🎧</span>${absEsc(this._c.title)}</div><div class="in"><div class="hach zone">Lecteur introuvable : ${absEsc(this._c.entity)}</div></div></ha-card>`; return; }
+    const at = (lec && lec.attributes) || {};
+    const enligne = this._s(`sensor.users_online_${sv}`);
+    const enceintes = (this._c.enceintes && this._c.enceintes.length ? this._c.enceintes : (this._c.enceinte ? [this._c.enceinte] : []));
+    const cur = this._enceinte || enceintes[0];
+    const chips = enceintes.length > 1 ? `<div class="chips">${enceintes.map((id) => `<span class="chip ${id === cur ? 'on' : ''}" data-a="enceinte" data-id="${id}">🔈 ${absEsc((h.states[id] && h.states[id].attributes.friendly_name) || id)}</span>`).join('')}</div>` : '';
+    const nomCur = cur ? ((h.states[cur] && h.states[cur].attributes.friendly_name) || cur) : null;
+    const pct = at.last_duration ? Math.min(100, (at.last_position / at.last_duration) * 100) : 0;
+    const reprise = at.last_title ? `<div class="in"><div class="row0"><div class="cov">${at.last_cover ? `<img src="${absEsc(at.last_cover)}" onerror="this.remove()">` : '🎧'}</div><div style="flex:1;min-width:0"><b class="nom">${absEsc(at.last_title)}</b><div class="sm">${absEsc(at.last_author || '')}</div><div class="bar"><i style="width:${pct.toFixed(1)}%"></i></div><div class="sm">${absHM(at.last_position)} / ${absHM(at.last_duration)}</div></div></div>
+${chips}<div class="acts"><span class="btn" data-a="reprendre">▶ Reprendre${nomCur ? ' · ' + absEsc(nomCur) : ''}</span><span class="btn o ${this._confirm === 'efface' ? 'bad' : ''}" data-a="efface">${this._confirm === 'efface' ? 'Confirmer ?' : '🗑 Effacer la progression'}</span></div>${this._msg ? `<div class="sm ok">${absEsc(this._msg)}</div>` : ''}</div>` : '<div class="in"><div class="sm">Rien écouté récemment.</div></div>';
+    const t = (v, l, c = '') => `<div class="t ${c}"><b>${v}</b><span>${l}</span></div>`;
+    const stats = `<div class="in"><div class="grid">${t(absH(this._s(`sensor.listening_today_${sf}`)), 'Aujourd’hui')}${t(absH(this._s(`sensor.listening_this_week_${sf}`)), 'Semaine')}${t(absH(this._s(`sensor.listening_this_year_${sf}`)), 'Année', 'pri')}</div></div>`;
+    const bib = this._biblios().map((b) => {
+      const S = (n) => this._s(`sensor.${n}_${b.slug}`), sc = this._s(`binary_sensor.scanning_${b.slug}`), btn = `button.scan_library_${b.slug}`;
+      const ls = S('last_scan'), d = ls && ls.state && ls.state.length > 8 ? new Date(ls.state).toLocaleDateString('fr-FR') : '–';
+      const ra = S('recently_added'), da = ra && ra.state && ra.state.length > 8 ? new Date(ra.state).toLocaleDateString('fr-FR') : '–';
+      const pb = S('issues') && parseFloat(S('issues').state) > 0;
+      return `<div class="rowb"><div class="row"><div style="flex:1;min-width:0"><b>${absEsc(b.nom)}</b> ${sc && sc.state === 'on' ? '<span class="pill w">scan en cours</span>' : ''}${pb ? `<span class="pill b">${absN(S('issues'), 0)} problème(s)</span>` : ''}<div class="sm">${absN(S('items'), 0)} élément(s) · ${absH(S('duration'))} · ${absN(S('size'), 1)} Go</div><div class="sm">Dernier scan : ${d} · dernier ajout : ${da}</div></div><span class="btn o ${sc && sc.state === 'on' ? 'occ' : ''}" data-a="scan" data-id="${btn}">${sc && sc.state === 'on' ? '⟳ Scan en cours…' : '⟳ Scanner'}</span></div>${this._derniers(b, ra)}</div>`;
+    }).join('') || '<div class="sm">Aucune bibliothèque trouvée.</div>';
+    const A = this._annee;
+    const annee = this._anneeErr ? `<div class="sm">${absEsc(this._anneeErr)}</div>` : !A ? '<div class="sm">Chargement…</div>' : `<div class="grid">${t(A.books_finished, 'Livres finis', 'ok')}${t(A.sessions, 'Sessions')}${t(`${Math.round(A.hours)} h`, 'Écoutées', 'pri')}</div><div class="sp"></div><div class="sm">Livres ${Math.round(A.book_hours)} h · Podcasts ${Math.round(A.podcast_hours)} h${A.top_month ? ` · mois record : ${absEsc(A.top_month.name)} (${Math.round(A.top_month.hours)} h)` : ''}</div>${A.top_authors && A.top_authors.length ? `<div class="sm">Auteurs : ${A.top_authors.slice(0, 3).map((x) => absEsc(x.name || x)).join(', ')}</div>` : ''}`;
+    const up = this._s(`update.server_${sv}`), ui = this._s(`update.${sv}`), rt = this._s(`binary_sensor.realtime_updates_${sv}`);
+    const serveur = `<div class="sm">Version ${absEsc((up && up.attributes.installed_version) || '–')} ${up && up.state === 'on' ? `<span class="pill w">mise à jour ${absEsc(up.attributes.latest_version)}</span>` : '<span class="pill">à jour</span>'}</div><div class="sm">${absN(this._s(`sensor.users_${sv}`), 0)} utilisateur(s) · ${absN(this._s(`sensor.users_online_${sv}`), 0)} en ligne · ${absN(this._s(`sensor.listening_now_${sv}`), 0)} écoute(nt) maintenant</div><div class="sm">${absN(this._s(`sensor.open_sessions_${sv}`), 0)} session(s) ouverte(s) · temps réel : ${rt && rt.state === 'on' ? '<span class="pill">actif</span>' : '<span class="pill b">coupé</span>'}</div><div class="sm">Intégration : ${ui ? (ui.state === 'on' ? `<span class="pill w">mise à jour ${absEsc(ui.attributes.latest_version)}</span>` : `version ${absEsc(ui.attributes.installed_version || '–')} <span class="pill">à jour</span>`) : '–'}</div>`;
+    const fold = (k, e, ti, inner) => `<div class="sec"><div class="hd s" data-a="fold" data-k="${k}"><span class="e">${e}</span>${ti}<span class="chev">${this._open[k] ? '▾' : '▸'}</span></div>${this._open[k] ? `<div class="in">${inner}</div>` : ''}</div>`;
+    this.shadowRoot.innerHTML = `<style>${ABS_CSS}</style><ha-card><div class="hd"><span class="e">🎧</span>${absEsc(this._c.title)}<span class="r">${this._biblios().some((b) => (this._s(`binary_sensor.scanning_${b.slug}`) || {}).state === 'on') ? '<span class="pill w">scan en cours</span> ' : ''}${enligne && absN(enligne, 0) !== '0' ? `<span class="pill">${absN(enligne, 0)} en ligne</span>` : ''}</span></div>${reprise}${stats}${fold('biblios', '📚', 'Bibliothèques', bib)}${fold('annee', '🏆', 'Année en revue', annee)}${fold('serveur', '🖥️', 'Serveur', serveur)}</ha-card>`;
+  }
+}
+const ABS_CSS = `
+:host{display:block}ha-card{overflow:hidden;border-radius:10px;box-shadow:none;border:1px solid var(--divider-color)}
+.hd{display:flex;align-items:center;gap:8px;padding:10px 12px;font-weight:800;font-size:15px}.hd.s{font-size:13px;cursor:pointer;border-top:1px solid var(--divider-color)}
+.hd .r{margin-left:auto}.e{font-size:18px}.chev{margin-left:auto;color:var(--secondary-text-color)}
+.in{padding:0 12px 12px}.sp{height:6px}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.t{border:1px solid var(--divider-color);border-radius:8px;padding:7px 4px;text-align:center;min-width:0}
+.t b{display:block;font-size:16px;font-weight:800}.t span{font-size:11px;color:var(--secondary-text-color);font-weight:600}
+.t.pri b{color:var(--primary-color)}.t.ok b{color:var(--success-color,#43a047)}
+.pill{display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:800;background:color-mix(in srgb,var(--success-color,#43a047) 18%,transparent);color:var(--success-color,#43a047)}
+.pill.w{background:color-mix(in srgb,var(--warning-color,#fb8c00) 18%,transparent);color:var(--warning-color,#fb8c00)}.pill.b{background:color-mix(in srgb,var(--error-color,#e53935) 18%,transparent);color:var(--error-color,#e53935)}
+.rowb{border-top:1px solid var(--divider-color)}.rowb:first-child{border-top:0}.rowb .row{border-top:0}.rowaj{padding:0 0 8px}.btn.s{padding:5px 9px;font-size:11px}.ajouts{margin-top:6px;border-left:2px solid var(--divider-color);padding-left:8px}.aj{display:flex;gap:8px;align-items:center;padding:5px 0}.aj .cv{width:36px;height:36px;border-radius:6px;overflow:hidden;flex:none;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,color-mix(in srgb,var(--primary-color) 40%,transparent),color-mix(in srgb,var(--warning-color,#fb8c00) 35%,transparent))}.aj .cv img{width:100%;height:100%;object-fit:cover}a.btn{text-decoration:none;color:var(--primary-text-color)}.row0{display:flex;gap:10px;align-items:center;margin-bottom:8px}.row{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--divider-color);font-size:13px}.row:first-child{border-top:0}
+.cov{width:56px;height:56px;border-radius:8px;overflow:hidden;flex:none;display:flex;align-items:center;justify-content:center;font-size:22px;background:linear-gradient(135deg,color-mix(in srgb,var(--primary-color) 40%,transparent),color-mix(in srgb,var(--warning-color,#fb8c00) 35%,transparent))}.cov img{width:100%;height:100%;object-fit:cover}
+.nom{display:block;word-break:break-word;font-size:13px}.sm{font-size:11px;color:var(--secondary-text-color);font-weight:600}.sm.ok{color:var(--success-color,#43a047);margin-top:6px}
+.bar{height:6px;border-radius:3px;background:var(--divider-color);overflow:hidden;margin:5px 0}.bar i{display:block;height:100%;background:var(--primary-color)}
+.acts{display:flex;flex-wrap:wrap;gap:6px}.chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.chip{padding:6px 10px;border-radius:14px;border:1px solid var(--divider-color);font-size:12px;font-weight:700;cursor:pointer}.chip.on{border-color:var(--primary-color);color:var(--primary-color);background:color-mix(in srgb,var(--primary-color) 14%,transparent)}
+.btn{display:inline-block;padding:7px 12px;border-radius:8px;background:var(--primary-color);color:var(--text-primary-color,#fff);font-weight:800;font-size:12px;cursor:pointer;text-align:center}
+.btn.o{background:none;border:1px solid var(--divider-color);color:var(--primary-text-color)}.btn.occ{border-color:var(--warning-color,#fb8c00);color:var(--warning-color,#fb8c00)}.btn.bad{border-color:var(--error-color,#e53935);color:var(--error-color,#e53935)}
+.hach{background:repeating-linear-gradient(135deg,transparent 0 6px,color-mix(in srgb,var(--secondary-text-color) 28%,transparent) 6px 8px);color:var(--secondary-text-color)}.zone{border:1px dashed var(--divider-color);border-radius:8px;padding:14px;text-align:center;margin:0 12px 12px}
+`;
+customElements.define('audiobookshelf-card', AudiobookshelfCard);
+
+class AudiobookshelfCardEditor extends HTMLElement {
+  setConfig(config) { this._c = config; this._rendre(); }
+  set hass(h) { this._hass = h; if (this._f) this._f.hass = h; else this._rendre(); }
+  _rendre() {
+    if (!this._hass || !this._c) return;
+    if (!this._f) {
+      this._f = document.createElement('ha-form');
+      const L = { entity: "Lecteur Audiobookshelf de l'utilisateur (les capteurs en sont déduits)", enceintes: 'Enceintes pour « Reprendre » (la première est celle par défaut)', title: 'Titre', plie_biblios: 'Bibliothèques repliées', plie_annee: 'Année en revue repliée', plie_serveur: 'Serveur replié' };
+      this._f.computeLabel = (s) => L[s.name] || s.name;
+      this._f.schema = [
+        { name: 'entity', selector: { entity: { domain: 'media_player', integration: 'audiobookshelf_plus' } } },
+        { name: 'enceintes', selector: { entity: { domain: 'media_player', multiple: true } } },
+        { name: 'title', selector: { text: {} } },
+        { name: 'plie_biblios', selector: { boolean: {} } }, { name: 'plie_annee', selector: { boolean: {} } }, { name: 'plie_serveur', selector: { boolean: {} } },
+      ];
+      this._f.addEventListener('value-changed', (e) => {
+        const cfg = Object.assign({ type: this._c.type }, e.detail.value);
+        Object.keys(cfg).forEach((k) => (cfg[k] === '' || cfg[k] == null || (Array.isArray(cfg[k]) && !cfg[k].length)) && delete cfg[k]);
+        this._c = cfg;
+        this.dispatchEvent(new CustomEvent('config-changed', { detail: { config: cfg }, bubbles: true, composed: true }));
+      });
+      this.appendChild(this._f);
+    }
+    this._f.hass = this._hass;
+    this._f.data = Object.assign({}, ABS_DEFAUTS, this._c);
+  }
+}
+customElements.define('audiobookshelf-card-editor', AudiobookshelfCardEditor);
+window.customCards = window.customCards || [];
+window.customCards.push({ type: 'audiobookshelf-card', name: 'Audiobookshelf', description: 'Reprise d’écoute, statistiques, bibliothèques, année en revue et serveur', preview: false });
+
+})();
 
 /* ===== cpap-synthese-card.js ===== */
 (() => {
@@ -1396,6 +1582,381 @@ window.customCards.push({
 
 })();
 
+/* ===== seerr-card.js ===== */
+(() => {
+/*
+ * seerr-card — demandes Seerr/Overseerr avec leur VRAI statut, recherche et demande de média.
+ * Passe par l'API de Seerr (commandes REST `rest_command.seerr_get`, `seerr_demande` et `seerr_post`
+ * à déclarer dans configuration.yaml, clé API dans secrets.yaml), car le service get_requests de
+ * l'intégration plante sur certaines séries. Les compteurs de secours viennent des capteurs de l'intégration.
+ * Statut d'un média Seerr : 2 en attente, 3 en cours, 4 partiel, 5 disponible, 6 bloqué, 7 supprimé.
+ */
+const SRR_DEFAUTS = { title: 'Seerr', plie_demandes: false, plie_recherche: true, plie_sorties: true, plie_problemes: true, plie_personnes: true, plie_souhaits: true, commande_lecture: 'rest_command.seerr_get', commande_demande: 'rest_command.seerr_demande', commande_action: 'rest_command.seerr_post', max_demandes: 100 };
+const SRR_IMG2 = 'https://image.tmdb.org/t/p/w185';
+const SRR_TYPES = { 1: 'Vidéo', 2: 'Audio', 3: 'Sous-titres', 4: 'Autre' };
+const srrTemps = (t) => { const m = /^(\d+):(\d+):(\d+)/.exec(t || ''); if (!m) return ''; const h = +m[1], mi = +m[2]; return h > 0 ? `${h} h ${String(mi).padStart(2, '0')}` : mi > 0 ? `${mi} min` : '< 1 min'; };
+const srrTaille = (o) => { const n = +o || 0; return n >= 1e9 ? (n / 1e9).toFixed(2).replace('.', ',') + ' Go' : n >= 1e6 ? Math.round(n / 1e6) + ' Mo' : Math.round(n / 1e3) + ' Ko'; };
+// avancement des téléchargements en cours d'une demande (downloadStatus / downloadStatus4k)
+function srrAvance(r) {
+  const L = (r.media && (r.is4k ? r.media.downloadStatus4k : r.media.downloadStatus)) || [];
+  if (!L.length) return null;
+  const tot = L.reduce((n, x) => n + (+x.size || 0), 0), reste = L.reduce((n, x) => n + (+x.sizeLeft || 0), 0);
+  return { items: L, pct: tot ? Math.max(0, Math.min(100, Math.round(((tot - reste) / tot) * 100))) : null, temps: srrTemps((L[0] || {}).timeLeft) };
+}
+const srrDate = (d) => (d ? new Date(d).toLocaleDateString('fr-FR') : '');
+const srrDateCourte = (d) => (d ? new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: '2-digit' }) : '');
+const SRR_IMG = 'https://image.tmdb.org/t/p/w92';
+const srrEsc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+// statut affiché d'une demande : { cle, l (libellé), c (classe) }
+// Demande : 1 à valider, 2 approuvée, 3 refusée, 4 échec, 5 terminée.
+// Média : 1 inconnu, 2 en attente, 3 en cours, 4 partiel, 5 disponible, 6 bloqué, 7 supprimé.
+function srrStatut(r) {
+  const k = !!r.is4k, m = r.media && (k ? r.media.status4k : r.media.status);
+  const dl = r.media && (k ? r.media.downloadStatus4k : r.media.downloadStatus);
+  if (r.status === 3) return { cle: 'refusee', l: 'Refusée', c: 'b' };
+  if (r.status === 4) return { cle: 'refusee', l: 'Échec', c: 'b' };
+  if (m === 5) return { cle: 'dispo', l: 'Disponible', c: '' };
+  if (m === 4) return { cle: 'dispo', l: 'Partiel', c: 'w' };
+  if (m === 7 || (m === 1 && r.status === 5)) return { cle: 'supprime', l: 'Supprimé', c: 'g' };
+  if (m === 6) return { cle: 'supprime', l: 'Bloqué', c: 'b' };
+  if (m === 3) return dl && dl.length ? { cle: 'cours', l: 'Téléchargement', c: 'p' } : { cle: 'recherche', l: 'Pas encore trouvé', c: 'w' };
+  if (r.status === 1) return { cle: 'attente', l: 'À valider', c: 'w' };
+  if (m === 2 || r.status === 2) return { cle: 'attente', l: 'Envoyée', c: 'w' };
+  return { cle: 'inconnu', l: 'Inconnu', c: 'g' };
+}
+const SRR_FILTRES = [['toutes', 'Toutes'], ['recherche', 'Pas trouvé'], ['cours', 'Téléchargement'], ['attente', 'En attente'], ['dispo', 'Disponibles'], ['supprime', 'Supprimées']];
+const SRR_QUALITES = [['toutes', 'HD + 4K'], ['hd', 'HD'], ['4k', '4K']];
+
+class SeerrCard extends HTMLElement {
+  static getConfigElement() { return document.createElement('seerr-card-editor'); }
+  static getStubConfig() { return { title: 'Seerr' }; }
+  setConfig(config) {
+    this._c = Object.assign({}, SRR_DEFAUTS, config || {});
+    this._open = this._open || { demandes: !this._c.plie_demandes, recherche: !this._c.plie_recherche, sorties: !this._c.plie_sorties, problemes: !this._c.plie_problemes, personnes: !this._c.plie_personnes, souhaits: !this._c.plie_souhaits };
+    this._filtre = this._filtre || 'recherche'; this._qual = this._qual || 'toutes'; this._pbf = this._pbf || 'open'; this._sortieT = this._sortieT || 'movie';
+    this._titres = this._titres || this._lireCache(); this._sorties = this._sorties || {}; this._ligne = this._ligne || null; this._conf = null;
+    if (!this.shadowRoot) { this.attachShadow({ mode: 'open' }); this.shadowRoot.addEventListener('click', (e) => this._clic(e)); this.shadowRoot.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.name === 'q') this._chercher(); }); }
+    if (this._hass) this._maj();
+  }
+  getCardSize() { return 8; }
+  set hass(h) {
+    this._hass = h;
+    if (!this._c) return;
+    if (!this._lance) { this._lance = true; this._charge(); this._ouvre(); }
+    const sig = ['total_requests', 'movie_requests', 'tv_requests', 'pending_requests', 'processing_requests', 'available_requests', 'total_issues'].map((n) => (h.states[`sensor.seerr_${n}`] || {}).state).join(',');
+    if (sig !== this._sig) { this._sig = sig; if (this._sig0) this._charge(); this._sig0 = true; this._maj(); }
+  }
+  _lireCache() { try { return JSON.parse(localStorage.getItem('boite-seerr-titres') || '{}'); } catch (e) { return {}; } }
+  _ecrireCache() { try { localStorage.setItem('boite-seerr-titres', JSON.stringify(this._titres)); } catch (e) { /* plein */ } }
+  async _get(path) {
+    const [d, s] = this._c.commande_lecture.split('.');
+    const r = await this._hass.callWS({ type: 'call_service', domain: d, service: s, service_data: { path }, return_response: true });
+    const rep = r.response || {};
+    if (rep.status && rep.status >= 400) throw new Error('Seerr a répondu ' + rep.status);
+    return rep.content;
+  }
+  async _post(path, corps) {
+    const [d, s] = this._c.commande_action.split('.');
+    const data = { path };
+    if (corps) data.payload = JSON.stringify(corps);
+    const r = await this._hass.callWS({ type: 'call_service', domain: d, service: s, service_data: data, return_response: true });
+    const st = r.response && r.response.status;
+    if (st && st >= 400) throw new Error('Seerr a répondu ' + st);
+    return r.response && r.response.content;
+  }
+  _toast(m, recharge) { this._msg = m; this._maj(); clearTimeout(this._tm); this._tm = setTimeout(() => { this._msg = null; this._maj(); if (recharge) this._charge(); }, 2500); }
+  async _agir(path, corps, ok) {
+    try { await this._post(path, corps); this._toast(ok, true); }
+    catch (err) {
+      const m = (err && err.message) || String(err);
+      this._toast(/not found|introuvable/i.test(m) ? 'Commande seerr_post introuvable : ajoute-la dans configuration.yaml (voir la documentation de la carte).' : 'Échec : ' + m);
+    }
+  }
+  async _charge() {
+    this._chargement = true; this._maj();
+    try {
+      let tout = [], skip = 0, total = 1;
+      while (skip < total && skip < 500) {
+        const c = await this._get(`request?take=${this._c.max_demandes}&skip=${skip}&sort=modified`);
+        if (!c || !c.results) throw new Error('Réponse inattendue de Seerr (clé API ou adresse ?)');
+        tout = tout.concat(c.results); total = (c.pageInfo && c.pageInfo.results) || tout.length; skip += this._c.max_demandes;
+      }
+      this._demandes = tout; this._err = null;
+    } catch (e) {
+      const m = (e && e.message) || String(e);
+      this._err = /not found|introuvable|Service .* not/i.test(m) ? 'Commandes seerr_get et seerr_demande introuvables : ajoute-les dans configuration.yaml (voir la documentation de la carte).' : 'Lecture de Seerr impossible : ' + m;
+    }
+    this._chargement = false; this._maj();
+    this._chargeAnnexes();
+    if (this._demandes) this._chargeTitres();
+  }
+  // problèmes, serveurs -arr, liste de souhaits : un échec ne bloque pas le reste de la carte
+  async _chargeAnnexes() {
+    try { const c = await this._get('issue?take=50&sort=added&filter=all'); this._issues = (c && c.results) || []; } catch (e) { this._issues = this._issues || null; }
+    if (!this._serveurs) {
+      const sv = {};
+      for (const k of ['radarr', 'sonarr']) { try { const L = await this._get(`service/${k}`); sv[k] = {}; (L || []).forEach((x) => { sv[k][x.id] = x.name; }); } catch (e) { sv[k] = {}; } }
+      this._serveurs = sv;
+    }
+    if (this._open.souhaits) await this._chargeSouhaits(true);
+    this._maj(); this._chargeTitres();
+  }
+  async _chargeSouhaits(sansMaj) {
+    try { const c = await this._get('discover/watchlist?page=1'); this._souhaits = (c && c.results) || []; this._errSouhaits = null; }
+    catch (e) { this._souhaits = this._souhaits || []; this._errSouhaits = 'Liste de souhaits illisible : ' + ((e && e.message) || e); }
+    if (!sansMaj) { this._maj(); this._chargeTitres(); }
+  }
+  async _chargeSorties(t) {
+    t = t || this._sortieT; this._sorties[t] = 'charge'; this._maj();
+    try {
+      const c = await this._get(`discover/${t === 'tv' ? 'tv' : 'movies'}/upcoming?page=1`), auj = new Date().toISOString().slice(0, 10);
+      this._sorties[t] = ((c && c.results) || []).filter((x) => (x.releaseDate || x.firstAirDate || '9') >= auj).sort((a, b) => String(a.releaseDate || a.firstAirDate).localeCompare(String(b.releaseDate || b.firstAirDate)));
+    } catch (e) { this._sorties[t] = []; this._errSorties = 'Prochaines sorties illisibles : ' + ((e && e.message) || e); }
+    this._maj();
+  }
+  _ouvre() { if (this._open.souhaits && !this._souhaits) this._chargeSouhaits(); if (this._open.sorties && !this._sorties[this._sortieT]) this._chargeSorties(); }
+  async _chargeTitres() {
+    if (this._titrage) { this._retitrer = true; return; }
+    this._titrage = true;
+    const vus = {}, manque = [];
+    const ajoute = (type, id) => { const k = `${type}${id}`; if (id && !this._titres[k] && !vus[k]) { vus[k] = 1; manque.push([type, id]); } };
+    (this._demandes || []).forEach((r) => r.media && ajoute(r.type, r.media.tmdbId));
+    (this._issues || []).forEach((i) => i.media && ajoute(i.media.mediaType, i.media.tmdbId));
+    (this._souhaits || []).forEach((w) => ajoute(w.mediaType, w.tmdbId));
+    let i = 0, n = 0;
+    const worker = async () => {
+      while (i < manque.length) {
+        const [type, id] = manque[i++];
+        try {
+          const d = await this._get(`${type === 'tv' ? 'tv' : 'movie'}/${id}`);
+          this._titres[`${type}${id}`] = { t: d.title || d.name || '?', a: String(d.releaseDate || d.firstAirDate || '').slice(0, 4), p: d.posterPath || '' };
+        } catch (e) { this._titres[`${type}${id}`] = { t: `#${id}`, a: '', p: '' }; }
+        if (++n % 5 === 0) this._maj();
+      }
+    };
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    if (manque.length) this._ecrireCache();
+    this._titrage = false; this._maj();
+    if (this._retitrer) { this._retitrer = false; this._chargeTitres(); }
+  }
+  async _chercher() {
+    const inp = this.shadowRoot.querySelector('input[name=q]'), q = inp && inp.value.trim();
+    if (!q) return;
+    this._q = q; this._recherche = 'charge'; this._maj();
+    try { const c = await this._get(`search?query=${encodeURIComponent(q)}&page=1`); this._recherche = ((c && c.results) || []).filter((x) => x.mediaType === 'movie' || x.mediaType === 'tv').slice(0, 8); }
+    catch (e) { this._recherche = []; this._msg = 'Recherche impossible : ' + (e.message || e); }
+    this._maj();
+  }
+  async _clic(e) {
+    const el = e.composedPath().find((n) => n.dataset && n.dataset.a);
+    if (!el) return;
+    const a = el.dataset.a, d = el.dataset;
+    if (a !== 'confirmer' && a !== 'refuser') this._conf = null;
+    if (a === 'fold') { this._open[d.k] = !this._open[d.k]; this._maj(); if (this._open[d.k]) { if (d.k === 'sorties' && !this._sorties[this._sortieT]) this._chargeSorties(); if (d.k === 'souhaits' && !this._souhaits) this._chargeSouhaits(); } }
+    else if (a === 'filtre') { this._filtre = d.f; this._maj(); }
+    else if (a === 'qual') { this._qual = d.q; this._maj(); }
+    else if (a === 'qui') { this._qui = this._qui === d.n ? null : d.n; this._open.demandes = true; this._maj(); }
+    else if (a === 'actualiser') { this._souhaits = null; this._sorties = {}; this._charge(); this._ouvre(); }
+    else if (a === 'chercher') this._chercher();
+    else if (a === 'ligne') { this._ligne = this._ligne === d.k ? null : d.k; this._signal = null; this._maj(); }
+    else if (a === 'demander') {
+      const [dm, s] = this._c.commande_demande.split('.');
+      try {
+        const r = await this._hass.callWS({ type: 'call_service', domain: dm, service: s, service_data: { media_type: d.t, media_id: +d.id, is4k: d.k === '1' }, return_response: true });
+        const st = r.response && r.response.status;
+        this._msg = st && st >= 400 ? `Seerr a refusé la demande (${st}).` : 'Demande envoyée ✓';
+      } catch (err) { this._msg = 'Échec : ' + (err.message || err); }
+      this._maj(); setTimeout(() => { this._msg = null; this._maj(); this._charge(); this._souhaits = null; if (this._open.souhaits) this._chargeSouhaits(); }, 2500);
+    }
+    else if (a === 'approuver') this._agir(`request/${d.id}/approve`, null, 'Demande approuvée ✓');
+    else if (a === 'relancer') this._agir(`request/${d.id}/retry`, null, 'Recherche relancée ✓');
+    else if (a === 'refuser') {
+      if (this._conf === 'refus' + d.id) { this._conf = null; this._agir(`request/${d.id}/decline`, null, 'Demande refusée ✓'); }
+      else { this._conf = 'refus' + d.id; this._maj(); }
+    }
+    else if (a === 'resoudre') this._agir(`issue/${d.id}/resolved`, null, 'Problème résolu ✓');
+    else if (a === 'rouvrir') this._agir(`issue/${d.id}/open`, null, 'Problème rouvert ✓');
+    else if (a === 'pbf') { this._pbf = d.f; this._maj(); }
+    else if (a === 'sortiet') { this._sortieT = d.t; this._maj(); if (!this._sorties[d.t]) this._chargeSorties(d.t); }
+    else if (a === 'signaler') { this._signal = { k: d.k, t: 1 }; this._maj(); }
+    else if (a === 'sigtype') { this._signal.t = +d.t; this._maj(); }
+    else if (a === 'sigenv') {
+      const inp = this.shadowRoot.querySelector('input[name=sigmsg]'), m = inp && inp.value.trim();
+      if (!m) { this._toast('Écris un message pour décrire le problème.'); return; }
+      const s = this._signal || { t: 1 }; this._signal = null;
+      this._agir('issue', { issueType: s.t, message: m, mediaId: +d.m, problemSeason: 0, problemEpisode: 0 }, 'Problème signalé ✓');
+    }
+  }
+  // boutons ＋ HD / ＋ 4K, ou pastille si la qualité est déjà demandée
+  _qdem(type, id, mi, k, court) {
+    const lab = { 2: 'En attente', 3: 'Demandé', 4: 'Partiel', 5: 'Disponible' }, ms = mi && (k ? mi.status4k : mi.status);
+    if (ms >= 2 && ms <= 5) return court ? `<span class="pill ${ms === 5 ? '' : 'p'}">${k ? '4K' : 'HD'} ✓</span>` : `<span class="pill ${ms === 5 ? '' : 'p'}">${k ? '4K' : 'HD'} · ${lab[ms]}</span>`;
+    return `<span class="btn ${court ? 's' : ''}" data-a="demander" data-t="${type}" data-id="${id}" data-k="${k ? 1 : 0}">＋ ${k ? '4K' : 'HD'}</span>`;
+  }
+  _nomDe(r) { const u = r.requestedBy || r.createdBy; return (u && (u.displayName || u.username || u.jellyfinUsername)) || '?'; }
+  _detail(g, signal) {
+    const r0 = g[0], sv = this._serveurs || {};
+    return '<div class="det">' + g.map((x) => {
+      const sn = (x.seasons || []).map((y) => y.seasonNumber).filter((n) => n > 0).sort((a, b) => a - b), sl = [];
+      sn.forEach((n) => { const l = sl[sl.length - 1]; if (l && l[1] === n - 1) l[1] = n; else sl.push([n, n]); });
+      const sx = sl.map((l) => (l[0] === l[1] ? 'S' + l[0] : `S${l[0]}-${l[1]}`)).join(', ');
+      const serveur = (sv[x.type === 'tv' ? 'sonarr' : 'radarr'] || {})[x.serverId];
+      const url = x.media && (x.is4k ? x.media.serviceUrl4k : x.media.serviceUrl), jf = x.media && (x.is4k ? x.media.mediaUrl4k : x.media.mediaUrl), av = srrAvance(x);
+      const st = srrStatut(x), btns = [];
+      if (x.status === 1) btns.push(`<span class="btn s" data-a="approuver" data-id="${x.id}">✓ Approuver</span>`);
+      if (x.status === 1) btns.push(`<span class="btn s ${this._conf === 'refus' + x.id ? 'b' : 'o'}" data-a="refuser" data-id="${x.id}">${this._conf === 'refus' + x.id ? 'Confirmer le refus ?' : '✕ Refuser'}</span>`);
+      if ((x.status === 2 || x.status === 4) && st.cle !== 'dispo' && st.cle !== 'cours') btns.push(`<span class="btn s" data-a="relancer" data-id="${x.id}">⟳ Relancer</span>`);
+      return `<div class="rq"><b>${x.is4k ? '4K' : 'HD'}${sx ? ' · ' + sx : ''}</b> <span class="sm">· demande n° ${x.id} · ${srrEsc(this._nomDe(x))} · ${srrDate(x.createdAt)}</span>
+        <div class="sm">Profil choisi : <b>${srrEsc(x.profileName || '–')}</b>${serveur ? ' · ' + srrEsc(serveur) : ''}${x.rootFolder ? ' · ' + srrEsc(x.rootFolder) : ''}</div>
+        ${av ? `<div class="sm" style="margin-top:4px">Téléchargement${av.pct != null ? ' : <b>' + av.pct + ' %</b>' : ''}${av.temps ? ' · reste ' + av.temps : ''}</div>${av.pct != null ? `<div class="barre"><i style="width:${av.pct}%"></i></div>` : ''}${av.items.map((d) => `<div class="sm">${srrEsc(d.title || '')}${d.size ? ' · ' + srrTaille(d.size) : ''}${d.status ? ' · ' + srrEsc(d.status) : ''}</div>`).join('')}` : ''}
+        <div class="acts">${btns.join('')}${jf ? `<a class="btn s" href="${srrEsc(jf)}" target="_blank" rel="noopener">▶ Jellyfin</a>` : ''}${url ? `<a class="btn s o" href="${srrEsc(url)}" target="_blank" rel="noopener">↗ ${x.type === 'tv' ? 'Sonarr' : 'Radarr'}</a>` : ''}</div></div>`;
+    }).join('') + (r0.media && r0.media.id ? (signal ? `<div class="rq"><b>⚠ Signaler un problème</b><div class="chips" style="margin:6px 0">${Object.keys(SRR_TYPES).map((k) => `<span class="chip ${+k === signal.t ? 'on' : ''}" data-a="sigtype" data-t="${k}">${SRR_TYPES[k]}</span>`).join('')}</div><input name="sigmsg" placeholder="Décris le problème…" autocomplete="off"><span class="btn" data-a="sigenv" data-m="${r0.media.id}">Envoyer</span></div>` : `<div class="acts"><span class="btn s o" data-a="signaler" data-k="${r0.type}${r0.media.tmdbId}">⚠ Signaler un problème</span></div>`) : '') + '</div>';
+  }
+
+  _maj() {
+    if (!this._hass || !this._c) return;
+    const sr = this.shadowRoot, foc = sr.querySelector('input:focus'), val = foc ? foc.value : null, fnom = foc ? foc.name : null;
+    const S = this._hass.states, sn = (n) => { const s = S[`sensor.seerr_${n}`]; return s && !isNaN(parseFloat(s.state)) ? parseInt(s.state, 10) : null; };
+    const D = this._demandes, cnt = { recherche: 0, cours: 0, attente: 0, dispo: 0, supprime: 0, refusee: 0, inconnu: 0 };
+    const qok = (r) => (this._qual === 'toutes' || (this._qual === '4k') === !!r.is4k) && (!this._qui || this._nomDe(r) === this._qui);
+    if (D) D.filter(qok).forEach((r) => { cnt[srrStatut(r).cle]++; });
+    const films = D ? D.filter((r) => qok(r) && r.type === 'movie').length : sn('movie_requests'), series = D ? D.filter((r) => qok(r) && r.type === 'tv').length : sn('tv_requests');
+    const tot = D ? D.filter(qok).length : sn('total_requests');
+    const v = (x) => (x == null ? '–' : x);
+    const t = (val2, l, c = '') => `<div class="t ${c}"><b>${v(val2)}</b><span>${l}</span></div>`;
+    const ouverts = this._issues ? this._issues.filter((i) => i.status === 1).length : sn('total_issues');
+    const pastille = ouverts ? `<span class="pill b">${ouverts} problème${ouverts > 1 ? 's' : ''}</span>` : '<span class="pill">0 problème</span>';
+    const tuiles = `<div class="in"><div class="grid">${t(tot, 'Total')}${t(films, 'Films')}${t(series, 'Séries')}</div><div class="sp"></div><div class="grid">${t(D ? cnt.recherche : sn('processing_requests'), 'Pas trouvé', 'warn')}${t(D ? cnt.cours : '–', 'Téléchargement', 'pri')}${t(D ? cnt.dispo : sn('available_requests'), 'Disponibles', 'ok')}</div>${D ? `<div class="sm" style="margin-top:6px">En attente ${cnt.attente} · supprimés ${cnt.supprime} · refusées ${cnt.refusee}${cnt.inconnu ? ' · inconnu ' + cnt.inconnu : ''}</div>` : ''}${this._err ? '' : !D ? '<div class="sm" style="margin-top:6px">Compteurs de l’intégration (statut réel en cours de lecture…)</div>' : ''}</div>`;
+    let demandes;
+    if (this._err) demandes = `<div class="hach zone">${srrEsc(this._err)}</div><span class="btn o" style="margin-top:8px" data-a="actualiser">⟳ Réessayer</span>`;
+    else if (!D) demandes = '<div class="sm">Chargement…</div>';
+    else {
+      const gp = {}, ordre = [];
+      D.filter(qok).forEach((r) => { const k = r.type + (r.media && r.media.tmdbId); if (!gp[k]) { gp[k] = []; ordre.push(k); } gp[k].push(r); });
+      const liste = ordre.map((k) => gp[k].sort((a, b) => !!a.is4k - !!b.is4k)).filter((g) => this._filtre === 'toutes' || g.some((r) => srrStatut(r).cle === this._filtre));
+      demandes = `${this._qui ? `<div class="chips"><span class="chip on" data-a="qui" data-n="${srrEsc(this._qui)}">👤 ${srrEsc(this._qui)} ✕</span></div>` : ''}<div class="chips">${SRR_QUALITES.map(([k, l]) => `<span class="chip ${k === this._qual ? 'on' : ''}" data-a="qual" data-q="${k}">${l}</span>`).join('')}</div><div class="chips">${SRR_FILTRES.map(([k, l]) => `<span class="chip ${k === this._filtre ? 'on' : ''}" data-a="filtre" data-f="${k}">${l}${k !== 'toutes' ? ' ' + (cnt[k] || 0) : ''}</span>`).join('')}</div>` +
+        (liste.slice(0, 40).map((g) => {
+          const r = g[0], ti = (r.media && this._titres[`${r.type}${r.media.tmdbId}`]) || {}, cle = r.type + (r.media && r.media.tmdbId), ouvert = this._ligne === cle;
+          const qui = this._nomDe(r), date = g.map((x) => x.updatedAt || x.createdAt).sort().pop();
+          const pills = g.map((x) => { const st = srrStatut(x); const sn2 = (x.seasons || []).map((y) => y.seasonNumber).filter((n) => n > 0).sort((a, b) => a - b), sl = [];
+            sn2.forEach((n) => { const l = sl[sl.length - 1]; if (l && l[1] === n - 1) l[1] = n; else sl.push([n, n]); });
+            const sx = sl.map((l) => (l[0] === l[1] ? 'S' + l[0] : `S${l[0]}-${l[1]}`)).join(', ');
+            const av = st.cle === 'cours' ? srrAvance(x) : null; return `<div class="st ${st.c}">${x.is4k ? '4K' : 'HD'}${sx ? ' · ' + sx : ''} · ${st.l}${av && av.pct != null ? ' ' + av.pct + ' %' : ''}</div>`; }).join('');
+          return `<div class="row ${ouvert ? 'op' : ''}" data-a="ligne" data-k="${cle}">${this._poster(ti.p, [...new Set(g.map((x) => (x.is4k ? '4K' : 'HD')))].sort().reverse())}<div style="flex:1;min-width:0"><b class="nom">${srrEsc(ti.t || '…')}${ti.a ? ` <span class="sm">(${ti.a})</span>` : ''}</b><div class="sm">${r.type === 'tv' ? 'Série' : 'Film'}${qui ? ' · ' + srrEsc(qui) : ''}${date ? ' · ' + srrDate(date) : ''} · ${ouvert ? '▴' : '▾'}</div></div><div class="sts">${pills}</div></div>${ouvert ? this._detail(g, this._signal && this._signal.k === cle ? this._signal : null) : ''}`;
+        }).join('') || '<div class="sm">Aucune demande dans cette catégorie.</div>') + (liste.length > 40 ? `<div class="sm">… et ${liste.length - 40} autres</div>` : '') +
+        `<span class="btn o" style="margin-top:8px" data-a="actualiser">⟳ Actualiser</span>`;
+    }
+    let rech = `<input name="q" placeholder="Chercher un film ou une série…" autocomplete="off"><span class="btn" data-a="chercher">🔍 Chercher</span>`;
+    if (this._recherche === 'charge') rech += '<div class="sm" style="margin-top:8px">Recherche…</div>';
+    else if (Array.isArray(this._recherche)) rech += (this._recherche.map((x) => `<div class="row">${this._poster(x.posterPath)}<div style="flex:1;min-width:0"><b class="nom">${srrEsc(x.title || x.name)}</b><div class="sm">${x.mediaType === 'tv' ? 'Série' : 'Film'} · ${String(x.releaseDate || x.firstAirDate || '').slice(0, 4) || '–'}</div></div><div style="display:flex;flex-direction:column;gap:4px;align-items:flex-end">${this._qdem(x.mediaType, x.id, x.mediaInfo, false)}${this._qdem(x.mediaType, x.id, x.mediaInfo, true)}</div></div>`).join('') || '<div class="sm" style="margin-top:8px">Aucun résultat.</div>');
+    // prochaines sorties : carrousel horizontal
+    const stt = this._sortieT, so = this._sorties[stt];
+    let sorties = `<div class="chips"><span class="chip ${stt === 'movie' ? 'on' : ''}" data-a="sortiet" data-t="movie">Films</span><span class="chip ${stt === 'tv' ? 'on' : ''}" data-a="sortiet" data-t="tv">Séries</span></div>`;
+    if (so === 'charge' || !so) sorties += '<div class="sm">Chargement…</div>';
+    else if (!so.length) sorties += `<div class="${this._errSorties ? 'hach zone' : 'sm'}">${srrEsc(this._errSorties || 'Aucune sortie à venir.')}</div>`;
+    else sorties += `<div class="car">${so.map((x) => `<div class="cc"><div class="pos">${x.posterPath ? `<img src="${SRR_IMG2}${srrEsc(x.posterPath)}" loading="lazy" onerror="this.remove()">` : '🎬'}</div><div class="tt">${srrEsc(x.title || x.name)}</div><div class="sm">${srrDateCourte(x.releaseDate || x.firstAirDate)}</div><div class="duo">${this._qdem(stt, x.id, x.mediaInfo, false, true)}${this._qdem(stt, x.id, x.mediaInfo, true, true)}</div></div>`).join('')}</div>`;
+    // problèmes
+    const I = this._issues;
+    let pbs;
+    if (!I) pbs = '<div class="sm">Chargement…</div>';
+    else {
+      const nO = I.filter((i) => i.status === 1).length, nR = I.length - nO, f = this._pbf;
+      const L = I.filter((i) => f === 'all' || (f === 'open') === (i.status === 1));
+      pbs = `<div class="chips">${[['open', 'Ouverts ' + nO], ['closed', 'Résolus ' + nR], ['all', 'Tous ' + I.length]].map(([k, l]) => `<span class="chip ${k === f ? 'on' : ''}" data-a="pbf" data-f="${k}">${l}</span>`).join('')}</div>` +
+        (L.map((i) => {
+          const ti = (i.media && this._titres[`${i.media.mediaType}${i.media.tmdbId}`]) || {}, ouv = i.status === 1, c0 = i.comments && i.comments[0];
+          const ep = [i.problemSeason > 0 ? 'S' + i.problemSeason : '', i.problemEpisode > 0 ? 'E' + i.problemEpisode : ''].join('');
+          return `<div class="row">${this._poster(ti.p)}<div style="flex:1;min-width:0"><b class="nom">${srrEsc(ti.t || '…')}</b><div class="sm">${SRR_TYPES[i.issueType] || 'Problème'}${ep ? ' · ' + ep : ''} · ${srrEsc(this._nomDe(i))} · ${srrDate(i.createdAt)}</div>${c0 && c0.message ? `<div class="sm msgp">« ${srrEsc(c0.message)} »</div>` : ''}</div><div style="text-align:right;flex:none"><div class="st ${ouv ? 'w' : ''}">${ouv ? 'Ouvert' : 'Résolu'}</div><span class="btn s ${ouv ? '' : 'o'}" style="margin-top:4px" data-a="${ouv ? 'resoudre' : 'rouvrir'}" data-id="${i.id}">${ouv ? '✓ Résoudre' : '↺ Rouvrir'}</span></div></div>`;
+        }).join('') || '<div class="sm">Aucun problème dans cette catégorie.</div>') + '<div class="sm" style="margin-top:6px">Pour signaler un problème : déplie une demande, puis « Signaler un problème ».</div>';
+    }
+    // demandes par personne
+    let pers;
+    if (!D) pers = '<div class="sm">Chargement…</div>';
+    else {
+      const m = {};
+      D.forEach((r) => { const n = this._nomDe(r), o = m[n] || (m[n] = { n, t: 0, f: 0, s: 0, p: 0, q: 0 }); o.t++; r.type === 'tv' ? o.s++ : o.f++; const c = srrStatut(r).cle; if (c === 'recherche') o.p++; if (r.is4k) o.q++; });
+      const L = Object.values(m).sort((a, b) => b.t - a.t), max = L.length ? L[0].t : 1;
+      pers = L.map((o) => `<div class="pr ${this._qui === o.n ? 'op' : ''}" data-a="qui" data-n="${srrEsc(o.n)}"><div class="prh"><b>👤 ${srrEsc(o.n)}</b><span>${o.t} demande${o.t > 1 ? 's' : ''}</span></div><div class="barre"><i style="width:${Math.round((o.t / max) * 100)}%"></i></div><div class="sm">${o.f} film${o.f > 1 ? 's' : ''} · ${o.s} série${o.s > 1 ? 's' : ''} · ${o.q} en 4K${o.p ? ` · <span style="color:var(--warning-color,#fb8c00)">${o.p} pas trouvée${o.p > 1 ? 's' : ''}</span>` : ''}</div></div>`).join('') + '<div class="sm" style="margin-top:6px">Touche une personne pour filtrer la liste des demandes.</div>';
+    }
+    // liste de souhaits
+    const W = this._souhaits;
+    let sou;
+    if (!W) sou = '<div class="sm">Chargement…</div>';
+    else if (this._errSouhaits) sou = `<div class="hach zone">${srrEsc(this._errSouhaits)}</div>`;
+    else sou = (W.map((w) => {
+      const ti = this._titres[`${w.mediaType}${w.tmdbId}`] || {};
+      return `<div class="row">${this._poster(ti.p)}<div style="flex:1;min-width:0"><b class="nom">${srrEsc(w.title || ti.t || '…')}${ti.a ? ` <span class="sm">(${ti.a})</span>` : ''}</b><div class="sm">${w.mediaType === 'tv' ? 'Série' : 'Film'} · ajouté le ${srrDate(w.createdAt)}</div></div><div style="display:flex;flex-direction:column;gap:4px;align-items:flex-end">${this._qdem(w.mediaType, w.tmdbId, w.media, false)}${this._qdem(w.mediaType, w.tmdbId, w.media, true)}</div></div>`;
+    }).join('') || '<div class="sm">Ta liste de souhaits est vide.</div>');
+    const fold = (k, e, ti, inner) => `<div class="sec"><div class="hd s" data-a="fold" data-k="${k}"><span class="e">${e}</span>${ti}<span class="chev">${this._open[k] ? '▾' : '▸'}</span></div>${this._open[k] ? `<div class="in">${inner}</div>` : ''}</div>`;
+    sr.innerHTML = `<style>${SRR_CSS}</style><ha-card><div class="hd"><span class="e">🍿</span>${srrEsc(this._c.title)}<span class="r">${pastille}</span></div>${this._msg ? `<div class="in"><div class="msg">${srrEsc(this._msg)}</div></div>` : ''}${tuiles}${fold('demandes', '⏳', 'Demandes' + (D ? ` (${D.length})` : ''), demandes)}${fold('personnes', '👥', 'Demandes par personne', pers)}${fold('problemes', '⚠️', 'Problèmes' + (ouverts ? ` (${ouverts} ouvert${ouverts > 1 ? 's' : ''})` : ''), pbs)}${fold('sorties', '🎞️', 'Prochaines sorties', sorties)}${fold('souhaits', '⭐', 'Liste de souhaits' + (W ? ` (${W.length})` : ''), sou)}${fold('recherche', '🔍', 'Chercher et demander', rech)}</ha-card>`;
+    if (foc && val != null) { const n = sr.querySelector(`input[name=${fnom}]`); if (n) { n.value = val; n.focus(); } }
+  }
+  _poster(p, q) { return `<div class="cov">${p ? `<img src="${SRR_IMG}${srrEsc(p)}" loading="lazy" onerror="this.remove()">` : '🎬'}${q ? `<div class="qs">${[].concat(q).length > 1 ? '<span class="q k2">HD + 4K</span>' : [].concat(q).map((x) => `<span class="q ${x === '4K' ? 'k4' : ''}">${x}</span>`).join('')}</div>` : ''}</div>`; }
+}
+const SRR_CSS = `
+:host{display:block}ha-card{overflow:hidden;border-radius:10px;box-shadow:none;border:1px solid var(--divider-color)}
+.hd{display:flex;align-items:center;gap:8px;padding:10px 12px;font-weight:800;font-size:15px}.hd.s{font-size:13px;cursor:pointer;border-top:1px solid var(--divider-color)}
+.hd .r{margin-left:auto}.e{font-size:18px}.chev{margin-left:auto;color:var(--secondary-text-color)}
+.in{padding:0 12px 12px}.sp{height:6px}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.t{border:1px solid var(--divider-color);border-radius:8px;padding:7px 4px;text-align:center;min-width:0}
+.t b{display:block;font-size:17px;font-weight:800}.t span{font-size:11px;color:var(--secondary-text-color);font-weight:600}
+.t.pri b{color:var(--primary-color)}.t.ok b{color:var(--success-color,#43a047)}.t.warn b{color:var(--warning-color,#fb8c00)}
+.pill{display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:800;white-space:nowrap;background:color-mix(in srgb,var(--success-color,#43a047) 18%,transparent);color:var(--success-color,#43a047)}
+.pill.w{background:color-mix(in srgb,var(--warning-color,#fb8c00) 18%,transparent);color:var(--warning-color,#fb8c00)}.pill.b{background:color-mix(in srgb,var(--error-color,#e53935) 18%,transparent);color:var(--error-color,#e53935)}
+.pill.p{background:color-mix(in srgb,var(--primary-color) 18%,transparent);color:var(--primary-color)}.pill.g{background:color-mix(in srgb,var(--secondary-text-color) 18%,transparent);color:var(--secondary-text-color)}
+.row{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--divider-color);font-size:13px}.row:first-of-type{border-top:0}
+.qs{position:absolute;left:0;right:0;bottom:0;display:flex}.sts{text-align:right;flex:none;max-width:45%}.st{font-size:12px;font-weight:800;line-height:1.5;color:var(--success-color,#43a047)}.st.w{color:var(--warning-color,#fb8c00)}.st.b{color:var(--error-color,#e53935)}.st.p{color:var(--primary-color)}.st.g{color:var(--secondary-text-color)}.q{flex:1;text-align:center;font-size:11px;font-weight:900;letter-spacing:.5px;line-height:1;padding:3px 0;background:var(--primary-color);color:var(--text-primary-color,#fff)}.q.k4{background:var(--warning-color,#fb8c00);color:#1d1d1d}.q.k2{background:#8e44ad;color:#fff;font-size:10px;letter-spacing:0}
+.cov{position:relative;width:42px;height:60px;border-radius:6px;overflow:hidden;flex:none;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,color-mix(in srgb,var(--primary-color) 40%,transparent),color-mix(in srgb,var(--warning-color,#fb8c00) 35%,transparent))}.cov img{width:100%;height:100%;object-fit:cover}
+.nom{display:block;word-break:break-word;font-size:13px}.sm{font-size:11px;color:var(--secondary-text-color);font-weight:600}.sm.ok{color:var(--success-color,#43a047);margin-top:6px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}.chip{padding:5px 10px;border-radius:14px;border:1px solid var(--divider-color);font-size:12px;font-weight:700;cursor:pointer}
+.chip.on{border-color:var(--primary-color);color:var(--primary-color);background:color-mix(in srgb,var(--primary-color) 14%,transparent)}
+.btn{display:inline-block;padding:7px 12px;border-radius:8px;background:var(--primary-color);color:var(--text-primary-color,#fff);font-weight:800;font-size:12px;cursor:pointer;text-align:center;white-space:nowrap}
+.btn.o{background:none;border:1px solid var(--divider-color);color:var(--primary-text-color)}
+input{width:100%;box-sizing:border-box;border:1px solid var(--divider-color);border-radius:8px;padding:9px 10px;margin-bottom:8px;font-size:13px;background:transparent;color:var(--primary-text-color);user-select:text}
+.hach{background:repeating-linear-gradient(135deg,transparent 0 6px,color-mix(in srgb,var(--secondary-text-color) 28%,transparent) 6px 8px);color:var(--secondary-text-color)}.zone{border:1px dashed var(--divider-color);border-radius:8px;padding:14px;text-align:center;font-size:12px;font-weight:600}
+.row[data-a]{cursor:pointer}.row.op{border-bottom:0}
+.det{padding:0 0 8px 52px}.rq{border-top:1px dashed var(--divider-color);padding:6px 0;font-size:12px}.acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.btn.s{padding:5px 9px;font-size:11px}.btn.b{background:var(--error-color,#e53935);color:#fff;border:0}a.btn{text-decoration:none;color:var(--primary-text-color)}
+.msg{padding:8px 10px;border-radius:8px;background:color-mix(in srgb,var(--primary-color) 14%,transparent);color:var(--primary-color);font-size:12px;font-weight:700}
+.msgp{font-style:italic;margin-top:2px}
+.pr{padding:8px 0;border-top:1px solid var(--divider-color);cursor:pointer}.pr:first-of-type{border-top:0}.pr.op .prh b{color:var(--primary-color)}.prh{display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px}.prh span{color:var(--secondary-text-color);font-weight:700;font-size:12px}
+.barre{height:6px;border-radius:3px;background:color-mix(in srgb,var(--secondary-text-color) 18%,transparent);overflow:hidden;margin-bottom:4px}.barre i{display:block;height:100%;border-radius:3px;background:var(--primary-color)}
+.car{display:flex;align-items:stretch;gap:10px;overflow-x:auto;padding-bottom:6px;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch}
+.cc{flex:none;width:96px;scroll-snap-align:start;display:flex;flex-direction:column;gap:3px}.cc .pos{width:96px;height:138px;border-radius:6px;overflow:hidden;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,color-mix(in srgb,var(--primary-color) 40%,transparent),color-mix(in srgb,var(--warning-color,#fb8c00) 35%,transparent))}.cc .pos img{width:100%;height:100%;object-fit:cover}
+.cc .tt{min-height:2.4em;font-size:12px;font-weight:800;line-height:1.2;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}.duo{display:flex;gap:4px;margin-top:auto;padding-top:3px}.duo .btn,.duo .pill{flex:1;text-align:center;padding:5px 0}
+`;
+customElements.define('seerr-card', SeerrCard);
+
+class SeerrCardEditor extends HTMLElement {
+  setConfig(config) { this._c = config; this._rendre(); }
+  set hass(h) { this._hass = h; if (this._f) this._f.hass = h; else this._rendre(); }
+  _rendre() {
+    if (!this._hass || !this._c) return;
+    if (!this._f) {
+      this._f = document.createElement('ha-form');
+      const L = { title: 'Titre', commande_lecture: 'Commande de lecture (rest_command)', commande_demande: 'Commande de demande (rest_command)', commande_action: 'Commande d’action POST (rest_command)', plie_sorties: 'Prochaines sorties repliées', plie_problemes: 'Problèmes repliés', plie_personnes: 'Demandes par personne repliées', plie_souhaits: 'Liste de souhaits repliée', max_demandes: 'Demandes lues par page', plie_demandes: 'Demandes repliées', plie_recherche: 'Recherche repliée' };
+      this._f.computeLabel = (s) => L[s.name] || s.name;
+      this._f.schema = [{ name: 'title', selector: { text: {} } }, { name: 'commande_lecture', selector: { text: {} } }, { name: 'commande_demande', selector: { text: {} } }, { name: 'commande_action', selector: { text: {} } },
+        { name: 'max_demandes', selector: { number: { min: 10, max: 100, step: 10, mode: 'box' } } },
+        { name: 'plie_demandes', selector: { boolean: {} } }, { name: 'plie_personnes', selector: { boolean: {} } }, { name: 'plie_problemes', selector: { boolean: {} } }, { name: 'plie_sorties', selector: { boolean: {} } }, { name: 'plie_souhaits', selector: { boolean: {} } }, { name: 'plie_recherche', selector: { boolean: {} } }];
+      this._f.addEventListener('value-changed', (e) => {
+        const cfg = Object.assign({ type: this._c.type }, e.detail.value);
+        Object.keys(cfg).forEach((k) => (cfg[k] === '' || cfg[k] == null) && delete cfg[k]);
+        this._c = cfg;
+        this.dispatchEvent(new CustomEvent('config-changed', { detail: { config: cfg }, bubbles: true, composed: true }));
+      });
+      this.appendChild(this._f);
+    }
+    this._f.hass = this._hass;
+    this._f.data = Object.assign({}, SRR_DEFAUTS, this._c);
+  }
+}
+customElements.define('seerr-card-editor', SeerrCardEditor);
+window.customCards = window.customCards || [];
+window.customCards.push({ type: 'seerr-card', name: 'Seerr', description: 'Demandes avec leur vrai statut, actions, problèmes, prochaines sorties, liste de souhaits et recherche (API Seerr)', preview: false });
+
+})();
+
 /* ===== selecteur-etat-card.js ===== */
 (() => {
 /*
@@ -2678,5 +3239,219 @@ class TraceAutomationCardEditor extends HTMLElement {
 customElements.define('trace-automation-card-editor', TraceAutomationCardEditor);
 window.customCards = window.customCards || [];
 window.customCards.push({ type: 'trace-automation-card', name: 'Trace d\u2019automatisation', description: 'Chemin pris, durées et erreurs d\u2019une automatisation ou d\u2019un script, avec sélecteur intégré.' });
+
+})();
+
+/* ===== transmission-gestion-card.js ===== */
+(() => {
+/*
+ * transmission-gestion-card — gère une ou plusieurs instances Transmission (intégration officielle).
+ * Un sélecteur d'instance en haut ; une instance indisponible est montrée en zone hachurée
+ * (elle redevient utilisable toute seule quand l'intégration est réparée).
+ * Chaque instance se déclare par son capteur « Statut » (ex. sensor.transmission_ha_status) :
+ * les autres entités en sont déduites. L'entrée de configuration sert aux actions
+ * (liste des torrents, ajout, démarrage, arrêt, suppression).
+ * Réglages plats (éditeur ha-form) : nom_1, statut_1, entree_1, nom_2, statut_2, entree_2, nom_3…
+ */
+const TRM_DEFAUTS = { title: 'Transmission', plie_torrents: true, plie_ajout: true, auto_secondes: 15 };
+const TRM_STATUTS = { idle: 'Inactif', up_down: 'Échange', seeding: 'Partage', downloading: 'Téléchargement' };
+const TRM_TORRENT = { seeding: 'Partage', downloading: 'Téléchargement', stopped: 'Arrêté', paused: 'Arrêté', checking: 'Vérification', 'check pending': 'Vérification', 'download pending': 'En attente', 'seed pending': 'En attente' };
+const trmOk = (s) => s && s.state !== 'unavailable' && s.state !== 'unknown';
+const TRM_EVT = { started: 'Démarré', downloaded: 'Terminé', removed: 'Retiré' };
+const trmDateHeure = (d) => { const x = new Date(d); return isNaN(x) ? '–' : x.toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).replace(':', ' h '); };
+const trmDate = (d) => { const x = new Date(d); return isNaN(x) ? '–' : x.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }); };
+const trmNum = (s, d = 1) => { const n = parseFloat(s && s.state); return isNaN(n) ? '–' : n.toFixed(d).replace('.', ','); };
+const trmEsc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+class TransmissionGestionCard extends HTMLElement {
+  static getConfigElement() { return document.createElement('transmission-gestion-card-editor'); }
+  static getStubConfig(hass) {
+    const e = Object.keys((hass && hass.states) || {}).find((k) => /^sensor\.transmission_.*_status$/.test(k));
+    return { nom_1: 'Transmission', statut_1: e || 'sensor.transmission_ha_status' };
+  }
+  setConfig(config) {
+    if (!config || !config.statut_1) throw new Error('Choisis le capteur « Statut » de la première instance (statut_1).');
+    this._c = Object.assign({}, TRM_DEFAUTS, config);
+    this._inst = [1, 2, 3].filter((i) => this._c['statut_' + i]).map((i) => {
+      const st = this._c['statut_' + i];
+      const p = st.replace(/^sensor\./, '').replace(/_status$/, '');
+      return { nom: this._c['nom_' + i] || p, statut: st, p, entree: this._c['entree_' + i] };
+    });
+    this._sel = Math.min(this._sel || 0, this._inst.length - 1);
+    this._open = this._open || { torrents: !this._c.plie_torrents, ajout: !this._c.plie_ajout };
+    this._confirm = null; this._torrents = null; this._err = null; this._charge1 = false; this._det = this._det || {};
+    if (!this.shadowRoot) {
+      this.attachShadow({ mode: 'open' });
+      this.shadowRoot.addEventListener('click', (e) => this._clic(e));
+    }
+    if (this._hass) this._maj();
+  }
+  getCardSize() { return 8; }
+  set hass(h) {
+    this._hass = h;
+    if (!this._c) return;
+    if (!this._charge1 && this._open.torrents) { this._charge1 = true; this._charge(); }
+    const sig = this._inst.map((i) => ['status', 'download_speed', 'upload_speed', 'active_torrents', 'completed_torrents', 'paused_torrents', 'started_torrents', 'session_ratio', 'session_download', 'session_upload', 'available_disk_space']
+      .map((n) => (h.states[`sensor.${i.p}_${n}`] || {}).state).concat([(h.states[`switch.${i.p}_turtle_mode`] || {}).state, (h.states[`switch.${i.p}_switch`] || {}).state, (h.states[`event.${i.p}_torrent`] || {}).state]).join(',')).join('|');
+    if (sig !== this._sig) { this._sig = sig; this._maj(); }
+  }
+  connectedCallback() { this._timer = setInterval(() => { if (this._open && this._open.torrents && this._hass) this._charge(); }, (this._c ? this._c.auto_secondes : 15) * 1000); }
+  disconnectedCallback() { clearInterval(this._timer); }
+
+  _cur() { return this._inst[this._sel]; }
+  _dispo(i) { return trmOk(this._hass.states[`sensor.${i.p}_status`]); }
+  _st(i, n, d = 'sensor') { return this._hass.states[`${d}.${i.p}_${n}`]; }
+
+  async _charge() {
+    const i = this._cur();
+    if (!i || !i.entree || !this._dispo(i)) { this._torrents = null; return; }
+    try {
+      const r = await this._hass.callWS({ type: 'call_service', domain: 'transmission', service: 'get_torrents', service_data: { entry_id: i.entree, torrent_filter: 'all' }, return_response: true });
+      const t = (r.response && r.response.torrents) || {};
+      this._torrents = Object.keys(t).map((k) => t[k]).sort((a, b) => b.id - a.id);
+      this._err = null;
+    } catch (e) { this._err = 'Lecture impossible : ' + (e.message || e); }
+    this._maj(true);
+  }
+  _action(service, data) {
+    return this._hass.callService('transmission', service, Object.assign({ entry_id: this._cur().entree }, data));
+  }
+  async _clic(e) {
+    const el = e.composedPath().find((n) => n.dataset && n.dataset.a);
+    if (!el) return;
+    const a = el.dataset.a, i = this._cur();
+    if (a === 'inst') { this._sel = +el.dataset.i; this._torrents = null; this._confirm = null; this._maj(); if (this._open.torrents) this._charge(); }
+    else if (a === 'fold') { this._open[el.dataset.k] = !this._open[el.dataset.k]; this._maj(); if (el.dataset.k === 'torrents' && this._open.torrents) this._charge(); }
+    else if (a === 'tortue') this._hass.callService('switch', 'toggle', { entity_id: `switch.${i.p}_turtle_mode` });
+    else if (a === 'tout') this._hass.callService('switch', 'toggle', { entity_id: `switch.${i.p}_switch` });
+    else if (a === 'actualiser') this._charge();
+    else if (a === 'detail') { const k = `${i.p}:${el.dataset.id}`; this._det[k] = !this._det[k]; this._maj(true); }
+    else if (a === 'start' || a === 'stop') { await this._action(a === 'start' ? 'start_torrent' : 'stop_torrent', { id: el.dataset.id }); setTimeout(() => this._charge(), 1200); }
+    else if (a === 'suppr' || a === 'suppr_data') {
+      const cle = a + el.dataset.id;
+      if (this._confirm !== cle) { this._confirm = cle; this._maj(); clearTimeout(this._tc); this._tc = setTimeout(() => { this._confirm = null; this._maj(); }, 5000); return; }
+      this._confirm = null;
+      await this._action('remove_torrent', { id: el.dataset.id, delete_data: a === 'suppr_data' });
+      setTimeout(() => this._charge(), 1200);
+    } else if (a === 'ajouter') {
+      const inp = this.shadowRoot.querySelector('input[name=lien]'), lien = inp && inp.value.trim();
+      if (!lien) return;
+      await this._action('add_torrent', { torrent: lien });
+      inp.value = ''; this._msg = 'Torrent ajouté ✓'; this._maj(); setTimeout(() => { this._msg = null; this._maj(); this._charge(); }, 1800);
+    }
+  }
+
+  _maj(garde) {
+    if (!this._hass || !this._c) return;
+    const sr = this.shadowRoot, foc = sr.querySelector('input:focus'), val = foc ? foc.value : null;
+    const i = this._cur(), ok = this._dispo(i);
+    const seg = this._inst.length > 1 ? `<div class="seg">${this._inst.map((x, n) => `<div data-a="inst" data-i="${n}" class="${n === this._sel ? 'on' : ''} ${this._dispo(x) ? '' : 'hach'}">${trmEsc(x.nom)}${this._dispo(x) ? '' : ' · indisponible'}</div>`).join('')}</div>` : '';
+    let corps;
+    if (!ok) corps = `<div class="in"><div class="hach zone"><b>${trmEsc(i.nom)} est indisponible</b><div class="sm">L'intégration ne répond pas (connexion refusée). Elle redeviendra utilisable toute seule une fois réparée.</div></div></div>`;
+    else corps = `<div class="in">${this._tuiles(i)}</div>${this._fold('torrents', '📋', 'Torrents' + (this._torrents ? ` (${this._torrents.length})` : ''), this._htmlTorrents(i))}${this._fold('ajout', '🧲', 'Ajouter un torrent', this._htmlAjout(i))}`;
+    const st = ok ? this._st(i, 'status') : null;
+    const pastille = ok ? `<span class="pill">${trmEsc(TRM_STATUTS[st && st.state] || (st && st.state) || 'En ligne')}</span>` : '<span class="pill b">Indisponible</span>';
+    sr.innerHTML = `<style>${TRM_CSS}</style><ha-card><div class="hd"><span class="e">⬇️</span>${trmEsc(this._c.title)}<span class="r">${pastille}</span></div>${seg}${corps}</ha-card>`;
+    if (foc && val != null) { const n = sr.querySelector('input[name=lien]'); if (n) { n.value = val; n.focus(); } }
+  }
+  _tuiles(i) {
+    const u = (s) => (s && s.attributes && s.attributes.unit_of_measurement) || '';
+    const d = this._st(i, 'download_speed'), up = this._st(i, 'upload_speed'), disk = this._st(i, 'available_disk_space');
+    const t = (v, l, c = '', a = '') => `<div class="t ${c}" ${a}><b>${v}</b><span>${l}</span></div>`;
+    const tort = this._st(i, 'turtle_mode', 'switch'), sw = this._st(i, 'switch', 'switch');
+    return `<div class="grid">${t(`${trmNum(d, 2)} <small>${u(d)}</small>`, '↓ Réception', 'pri')}${t(`${trmNum(up, 2)} <small>${u(up)}</small>`, '↑ Envoi', 'ok')}${t(trmNum(this._st(i, 'session_ratio'), 2), 'Ratio session')}</div>
+<div class="sp"></div><div class="grid">${t(trmNum(this._st(i, 'active_torrents'), 0), 'Actifs')}${t(trmNum(this._st(i, 'completed_torrents'), 0), 'Terminés', 'ok')}${t(trmNum(this._st(i, 'paused_torrents'), 0), 'Suspendus')}</div>
+<div class="sp"></div><div class="grid">${t(`${trmNum(this._st(i, 'session_download'), 1)} <small>${u(this._st(i, 'session_download'))}</small>`, '↓ Session')}${t(`${trmNum(this._st(i, 'session_upload'), 1)} <small>${u(this._st(i, 'session_upload'))}</small>`, '↑ Session', 'ok')}${t(trmNum(this._st(i, 'started_torrents'), 0), 'Démarrés')}</div>
+<div class="sp"></div><div class="grid">${t(`${trmNum(disk, 0)} <small>${u(disk)}</small>`, 'Disque libre')}${t(tort && tort.state === 'on' ? '🐢 activé' : '🐢 off', 'Mode tortue', tort && tort.state === 'on' ? 'warn' : '', 'data-a="tortue"')}${t(sw && sw.state === 'on' ? '⏸ Tout' : '▶ Tout', sw && sw.state === 'on' ? 'Tout suspendre' : 'Tout reprendre', '', 'data-a="tout"')}</div>${this._evenement(i)}`;
+  }
+  _evenement(i) {
+    const e = this._st(i, 'torrent', 'event');
+    if (!trmOk(e)) return '';
+    const a = e.attributes || {}, ty = TRM_EVT[a.event_type] || a.event_type || 'Événement';
+    return `<div class="evt"><b>Dernier événement</b> · ${trmEsc(ty)} · ${trmDateHeure(e.state)}${a.name ? `<div class="sm nom2">${trmEsc(a.name)}</div>` : ''}</div>`;
+  }
+  _fold(k, e, titre, inner) {
+    const o = this._open[k];
+    return `<div class="sec"><div class="hd s" data-a="fold" data-k="${k}"><span class="e">${e}</span>${titre}<span class="chev">${o ? '▾' : '▸'}</span></div>${o ? `<div class="in">${inner}</div>` : ''}</div>`;
+  }
+  _htmlTorrents(i) {
+    if (this._err) return `<div class="sm">${trmEsc(this._err)}</div>`;
+    if (!i.entree) return '<div class="sm">Choisis l\'entrée de configuration de cette instance dans les réglages de la carte pour voir et gérer les torrents.</div>';
+    if (!this._torrents) return '<div class="sm">Chargement…</div>';
+    const l = this._torrents.map((t) => {
+      const pct = parseFloat(t.percent_done) || 0, pause = /stopped|paused/.test(t.status);
+      const c1 = this._confirm === 'suppr' + t.id, c2 = this._confirm === 'suppr_data' + t.id;
+      return `<div class="row"><div style="flex:1;min-width:0"><b class="nom">${trmEsc(t.name)}</b><div class="sm">${trmEsc(TRM_TORRENT[t.status] || t.status)} · ${trmEsc(t.percent_done)}${t.ratio ? ' · ratio ' + trmEsc(t.ratio) : ''}${t.eta ? ' · ' + trmEsc(t.eta) : ''}</div><div class="bar"><i style="width:${pct}%"></i></div>
+<div class="acts"><span class="btn o" data-a="${pause ? 'start' : 'stop'}" data-id="${t.id}">${pause ? '▶ Reprendre' : '⏸ Pause'}</span><span class="btn o ${c1 ? 'bad' : ''}" data-a="suppr" data-id="${t.id}">${c1 ? 'Confirmer ?' : '🗑 Retirer'}</span><span class="btn o ${c2 ? 'bad' : ''}" data-a="suppr_data" data-id="${t.id}">${c2 ? 'Confirmer ?' : '🗑 + fichiers'}</span><span class="btn o" data-a="detail" data-id="${t.id}">ℹ️ Détails ${this._det[`${i.p}:${t.id}`] ? '▴' : '▾'}</span></div>${this._det[`${i.p}:${t.id}`] ? this._htmlDetail(t) : ''}</div></div>`;
+    }).join('') || '<div class="sm">Aucun torrent.</div>';
+    return `${l}<span class="btn o" style="margin-top:8px" data-a="actualiser">⟳ Actualiser</span>`;
+  }
+  _htmlDetail(t) {
+    const ln = (l, v) => `<div class="dl"><span>${l}</span><b>${v}</b></div>`;
+    const et = (t.labels || []).map((x) => `<span class="pill">${trmEsc(x)}</span>`).join(' ');
+    return `<div class="det">${ln('Dossier', trmEsc(t.download_dir || '–'))}${ln('Étiquettes', et || '–')}${ln('Ajouté le', trmDateHeure(t.added_date))}${ln('Terminé le', t.done_date && !/^1970|^0001/.test(t.done_date) ? trmDateHeure(t.done_date) : '–')}${ln('Identifiant', '#' + t.id)}${ln('État', trmEsc(TRM_TORRENT[t.status] || t.status))}</div>`;
+  }
+  _htmlAjout(i) {
+    if (!i.entree) return '<div class="sm">Choisis l\'entrée de configuration de cette instance dans les réglages de la carte.</div>';
+    return `<input name="lien" placeholder="Lien magnet ou adresse du .torrent" autocomplete="off"><span class="btn" data-a="ajouter">＋ Ajouter</span>${this._msg ? `<div class="sm ok">${this._msg}</div>` : ''}`;
+  }
+}
+const TRM_CSS = `
+:host{display:block}ha-card{overflow:hidden;border-radius:10px;box-shadow:none;border:1px solid var(--divider-color)}
+.hd{display:flex;align-items:center;gap:8px;padding:10px 12px;font-weight:800;font-size:15px}.hd.s{font-size:13px;cursor:pointer;border-top:1px solid var(--divider-color)}
+.hd .r{margin-left:auto}.e{font-size:18px}.chev{margin-left:auto;color:var(--secondary-text-color)}
+.seg{display:flex;gap:6px;padding:0 12px 10px}.seg div{flex:1;text-align:center;padding:7px 4px;border-radius:8px;border:1px solid var(--divider-color);font-size:13px;font-weight:700;cursor:pointer}
+.seg .on{background:color-mix(in srgb,var(--primary-color) 16%,transparent);border-color:var(--primary-color);color:var(--primary-color)}
+.hach{background:repeating-linear-gradient(135deg,transparent 0 6px,color-mix(in srgb,var(--secondary-text-color) 28%,transparent) 6px 8px);color:var(--secondary-text-color)}
+.zone{border:1px dashed var(--divider-color);border-radius:8px;padding:14px;text-align:center}
+.in{padding:0 12px 12px}.sp{height:6px}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.t{border:1px solid var(--divider-color);border-radius:8px;padding:7px 4px;text-align:center;min-width:0}.t[data-a]{cursor:pointer}
+.t b{display:block;font-size:16px;font-weight:800}.t b small{font-size:10px;font-weight:700;color:var(--secondary-text-color)}.t span{font-size:11px;color:var(--secondary-text-color);font-weight:600}
+.t.pri b{color:var(--primary-color)}.t.ok b{color:var(--success-color,#43a047)}.t.warn b{color:var(--warning-color,#fb8c00)}
+.pill{display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:800;background:color-mix(in srgb,var(--success-color,#43a047) 18%,transparent);color:var(--success-color,#43a047)}
+.pill.b{background:color-mix(in srgb,var(--error-color,#e53935) 18%,transparent);color:var(--error-color,#e53935)}
+.row{padding:8px 0;border-top:1px solid var(--divider-color);font-size:13px}.row:first-child{border-top:0}
+.nom{display:block;word-break:break-word;font-size:13px}.sm{font-size:11px;color:var(--secondary-text-color);font-weight:600}.sm.ok{color:var(--success-color,#43a047);margin-top:6px}
+.bar{height:6px;border-radius:3px;background:var(--divider-color);overflow:hidden;margin:5px 0}.bar i{display:block;height:100%;background:var(--primary-color)}
+.acts{display:flex;flex-wrap:wrap;gap:6px}.evt{margin-top:8px;border:1px solid var(--divider-color);border-radius:8px;padding:7px 9px;font-size:12px}.nom2{word-break:break-all;margin-top:2px}.det{margin-top:6px;border-left:2px solid var(--divider-color);padding-left:8px}.dl{display:flex;justify-content:space-between;gap:10px;font-size:12px;padding:2px 0}.dl span{color:var(--secondary-text-color);font-weight:600;flex:none}.dl b{text-align:right;word-break:break-all;font-weight:700}
+.btn{display:inline-block;padding:7px 12px;border-radius:8px;background:var(--primary-color);color:var(--text-primary-color,#fff);font-weight:800;font-size:12px;cursor:pointer;text-align:center}
+.btn.o{background:none;border:1px solid var(--divider-color);color:var(--primary-text-color)}.btn.bad{border-color:var(--error-color,#e53935);color:var(--error-color,#e53935)}
+input{width:100%;box-sizing:border-box;border:1px solid var(--divider-color);border-radius:8px;padding:9px 10px;margin-bottom:8px;font-size:13px;background:transparent;color:var(--primary-text-color);user-select:text}
+`;
+customElements.define('transmission-gestion-card', TransmissionGestionCard);
+
+class TransmissionGestionCardEditor extends HTMLElement {
+  setConfig(config) { this._c = config; this._rendre(); }
+  set hass(h) { this._hass = h; if (this._f) this._f.hass = h; else this._rendre(); }
+  _rendre() {
+    if (!this._hass || !this._c) return;
+    if (!this._f) {
+      this._f = document.createElement('ha-form');
+      const L = { title: 'Titre', plie_torrents: 'Liste des torrents repliée', plie_ajout: 'Ajout repliée', auto_secondes: 'Actualisation de la liste (secondes)' };
+      [1, 2, 3].forEach((n) => { L['nom_' + n] = `Instance ${n} : nom`; L['statut_' + n] = `Instance ${n} : capteur « Statut » (les autres entités en sont déduites)`; L['entree_' + n] = `Instance ${n} : entrée Transmission (pour gérer les torrents)`; });
+      this._f.computeLabel = (s) => L[s.name] || s.name;
+      const inst = (n) => [
+        { name: 'nom_' + n, selector: { text: {} } },
+        { name: 'statut_' + n, selector: { entity: { domain: 'sensor', integration: 'transmission' } } },
+        { name: 'entree_' + n, selector: { config_entry: { integration: 'transmission' } } },
+      ];
+      this._f.schema = [{ name: 'title', selector: { text: {} } }, ...inst(1), ...inst(2), ...inst(3),
+        { name: 'auto_secondes', selector: { number: { min: 5, max: 120, step: 5, mode: 'box' } } },
+        { name: 'plie_torrents', selector: { boolean: {} } }, { name: 'plie_ajout', selector: { boolean: {} } }];
+      this._f.addEventListener('value-changed', (e) => {
+        const cfg = Object.assign({ type: this._c.type }, e.detail.value);
+        Object.keys(cfg).forEach((k) => (cfg[k] === '' || cfg[k] == null) && delete cfg[k]);
+        this._c = cfg;
+        this.dispatchEvent(new CustomEvent('config-changed', { detail: { config: cfg }, bubbles: true, composed: true }));
+      });
+      this.appendChild(this._f);
+    }
+    this._f.hass = this._hass;
+    this._f.data = Object.assign({}, TRM_DEFAUTS, this._c);
+  }
+}
+customElements.define('transmission-gestion-card-editor', TransmissionGestionCardEditor);
+window.customCards = window.customCards || [];
+window.customCards.push({ type: 'transmission-gestion-card', name: 'Transmission', description: 'Une ou plusieurs instances Transmission : stats, torrents, ajout, mode tortue', preview: false });
 
 })();
