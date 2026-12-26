@@ -1576,20 +1576,24 @@ window.customCards.push({
  * Passe par l'API de Seerr (commandes REST `rest_command.seerr_get` et `rest_command.seerr_demande`
  * à déclarer dans configuration.yaml, clé API dans secrets.yaml), car le service get_requests de
  * l'intégration plante sur certaines séries. Les compteurs de secours viennent des capteurs de l'intégration.
- * Statut d'un média Seerr : 2 en attente, 3 en cours, 4 partiel, 5 disponible, 6 supprimé.
+ * Statut d'un média Seerr : 2 en attente, 3 en cours, 4 partiel, 5 disponible, 6 bloqué, 7 supprimé.
  */
 const SRR_DEFAUTS = { title: 'Seerr', plie_demandes: false, plie_recherche: true, commande_lecture: 'rest_command.seerr_get', commande_demande: 'rest_command.seerr_demande', max_demandes: 100 };
 const SRR_IMG = 'https://image.tmdb.org/t/p/w92';
 const srrEsc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-// statut affiché d'une demande : { cle, libelle, classe }
+// statut affiché d'une demande : { cle, l (libellé), c (classe) }
+// Demande : 1 à valider, 2 approuvée, 3 refusée, 4 échec, 5 terminée.
+// Média : 1 inconnu, 2 en attente, 3 en cours, 4 partiel, 5 disponible, 6 bloqué, 7 supprimé.
 function srrStatut(r) {
-  if (r.status === 3) return { cle: 'refusee', l: 'Refusée', c: 'b' };
   const m = r.media && r.media.status;
+  if (r.status === 3) return { cle: 'refusee', l: 'Refusée', c: 'b' };
+  if (r.status === 4) return { cle: 'refusee', l: 'Échec', c: 'b' };
   if (m === 5) return { cle: 'dispo', l: 'Disponible', c: '' };
   if (m === 4) return { cle: 'dispo', l: 'Partiel', c: 'w' };
-  if (m === 6) return { cle: 'supprime', l: 'Supprimé', c: 'b' };
+  if (m === 7 || (m === 1 && r.status === 5)) return { cle: 'supprime', l: 'Supprimé', c: 'g' };
+  if (m === 6) return { cle: 'supprime', l: 'Bloqué', c: 'b' };
   if (m === 3) return { cle: 'cours', l: 'En cours', c: 'p' };
-  if (m === 2 || r.status === 1) return { cle: 'attente', l: 'En attente', c: 'w' };
+  if (m === 2 || r.status === 1 || r.status === 2) return { cle: 'attente', l: 'En attente', c: 'w' };
   return { cle: 'inconnu', l: 'Inconnu', c: 'g' };
 }
 const SRR_FILTRES = [['toutes', 'Toutes'], ['cours', 'En cours'], ['attente', 'En attente'], ['dispo', 'Disponibles'], ['supprime', 'Supprimées']];
