@@ -3063,10 +3063,10 @@ window.customCards.push({ type: 'trace-automation-card', name: 'Trace d\u2019aut
 
 })();
 
-/* ===== transmission-card.js ===== */
+/* ===== transmission-gestion-card.js ===== */
 (() => {
 /*
- * transmission-card — gère une ou plusieurs instances Transmission (intégration officielle).
+ * transmission-gestion-card — gère une ou plusieurs instances Transmission (intégration officielle).
  * Un sélecteur d'instance en haut ; une instance indisponible est montrée en zone hachurée
  * (elle redevient utilisable toute seule quand l'intégration est réparée).
  * Chaque instance se déclare par son capteur « Statut » (ex. sensor.transmission_ha_status) :
@@ -3081,8 +3081,8 @@ const trmOk = (s) => s && s.state !== 'unavailable' && s.state !== 'unknown';
 const trmNum = (s, d = 1) => { const n = parseFloat(s && s.state); return isNaN(n) ? '–' : n.toFixed(d).replace('.', ','); };
 const trmEsc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-class TransmissionCard extends HTMLElement {
-  static getConfigElement() { return document.createElement('transmission-card-editor'); }
+class TransmissionGestionCard extends HTMLElement {
+  static getConfigElement() { return document.createElement('transmission-gestion-card-editor'); }
   static getStubConfig(hass) {
     const e = Object.keys((hass && hass.states) || {}).find((k) => /^sensor\.transmission_.*_status$/.test(k));
     return { nom_1: 'Transmission', statut_1: e || 'sensor.transmission_ha_status' };
@@ -3223,9 +3223,9 @@ const TRM_CSS = `
 .btn.o{background:none;border:1px solid var(--divider-color);color:var(--primary-text-color)}.btn.bad{border-color:var(--error-color,#e53935);color:var(--error-color,#e53935)}
 input{width:100%;box-sizing:border-box;border:1px solid var(--divider-color);border-radius:8px;padding:9px 10px;margin-bottom:8px;font-size:13px;background:transparent;color:var(--primary-text-color);user-select:text}
 `;
-customElements.define('transmission-card', TransmissionCard);
+customElements.define('transmission-gestion-card', TransmissionGestionCard);
 
-class TransmissionCardEditor extends HTMLElement {
+class TransmissionGestionCardEditor extends HTMLElement {
   setConfig(config) { this._c = config; this._rendre(); }
   set hass(h) { this._hass = h; if (this._f) this._f.hass = h; else this._rendre(); }
   _rendre() {
@@ -3255,8 +3255,8 @@ class TransmissionCardEditor extends HTMLElement {
     this._f.data = Object.assign({}, TRM_DEFAUTS, this._c);
   }
 }
-customElements.define('transmission-card-editor', TransmissionCardEditor);
+customElements.define('transmission-gestion-card-editor', TransmissionGestionCardEditor);
 window.customCards = window.customCards || [];
-window.customCards.push({ type: 'transmission-card', name: 'Transmission', description: 'Une ou plusieurs instances Transmission : stats, torrents, ajout, mode tortue', preview: false });
+window.customCards.push({ type: 'transmission-gestion-card', name: 'Transmission', description: 'Une ou plusieurs instances Transmission : stats, torrents, ajout, mode tortue', preview: false });
 
 })();
