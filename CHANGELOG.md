@@ -1,8 +1,8 @@
 # Changelog
 
-## À venir
+## 1.3
 
-Trois nouvelles cartes (version à numéroter par Luna) :
+Trois nouvelles cartes de gestion :
 
 - `transmission-gestion-card` : une ou plusieurs instances Transmission avec sélecteur ; une instance indisponible apparaît en zone hachurée et redevient utilisable seule une fois réparée. Statistiques, mode tortue, tout suspendre/reprendre, liste des torrents (pause, reprise, retrait avec confirmation) et ajout par lien magnet ou URL. Elle montre aussi les données de la session (téléchargé et envoyé), les torrents démarrés, le dernier événement (démarré, terminé, retiré) et, pour chaque torrent, un encart repliable de détails (dossier, étiquettes, dates).
 - `audiobookshelf-card` : reprise de l'écoute sur une enceinte (choix par pastilles), effacer la progression (avec confirmation), temps d'écoute, bibliothèques avec scan, année en revue et serveur. Les bibliothèques affichent le dernier ajout et un scan en cours (avec le bouton occupé) ; le serveur affiche utilisateurs, sessions ouvertes, état du temps réel et mise à jour de l'intégration. Chaque bibliothèque a un encart repliable « Derniers ajouts » (les 10 derniers éléments : couverture, titre, auteur, narrateur, série, genres, date, lien vers Audiobookshelf).
