@@ -76,6 +76,18 @@ class AudiobookshelfCard extends HTMLElement {
       this._maj();
     }
   }
+  // derniers éléments ajoutés à une bibliothèque : attribut « data » du capteur recently_added (les 10 derniers)
+  _derniers(b, ra) {
+    const L = ((ra && ra.attributes && ra.attributes.data) || []).filter((x) => x && x.title);
+    if (!L.length) return '';
+    const k = 'ajouts_' + b.slug, ouv = this._open[k];
+    const corps = ouv ? `<div class="ajouts">${L.map((x) => {
+      const info = [x.author, x.narrator ? 'lu par ' + x.narrator : '', x.series].filter(Boolean).map(absEsc).join(' · ');
+      const d = x.aired || x.airdate, dt = d ? new Date(d).toLocaleDateString('fr-FR') : '';
+      return `<div class="aj"><div class="cv">${x.poster ? `<img src="${absEsc(x.poster)}" loading="lazy" onerror="this.remove()">` : '📖'}</div><div style="flex:1;min-width:0"><b class="nom">${absEsc(x.title)}</b>${info ? `<div class="sm">${info}</div>` : ''}<div class="sm">${[dt ? 'ajouté le ' + dt : '', x.genres ? absEsc(String(x.genres).replace(/:/g, ' › ')) : ''].filter(Boolean).join(' · ')}</div></div>${x.deep_link ? `<a class="btn o s" href="${absEsc(x.deep_link)}" target="_blank" rel="noopener">↗</a>` : ''}</div>`;
+    }).join('')}</div>` : '';
+    return `<div class="rowaj"><span class="btn o s" data-a="fold" data-k="${k}">🆕 Derniers ajouts (${L.length}) ${ouv ? '▴' : '▾'}</span>${corps}</div>`;
+  }
   async _chargeAnnee() {
     try {
       const r = await this._hass.callWS({ type: 'call_service', domain: 'audiobookshelf_plus', service: 'get_year_in_review', service_data: {}, return_response: true });
@@ -105,7 +117,7 @@ ${chips}<div class="acts"><span class="btn" data-a="reprendre">▶ Reprendre${no
       const ls = S('last_scan'), d = ls && ls.state && ls.state.length > 8 ? new Date(ls.state).toLocaleDateString('fr-FR') : '–';
       const ra = S('recently_added'), da = ra && ra.state && ra.state.length > 8 ? new Date(ra.state).toLocaleDateString('fr-FR') : '–';
       const pb = S('issues') && parseFloat(S('issues').state) > 0;
-      return `<div class="row"><div style="flex:1;min-width:0"><b>${absEsc(b.nom)}</b> ${sc && sc.state === 'on' ? '<span class="pill w">scan en cours</span>' : ''}${pb ? `<span class="pill b">${absN(S('issues'), 0)} problème(s)</span>` : ''}<div class="sm">${absN(S('items'), 0)} élément(s) · ${absH(S('duration'))} · ${absN(S('size'), 1)} Go</div><div class="sm">Dernier scan : ${d} · dernier ajout : ${da}</div></div><span class="btn o ${sc && sc.state === 'on' ? 'occ' : ''}" data-a="scan" data-id="${btn}">${sc && sc.state === 'on' ? '⟳ Scan en cours…' : '⟳ Scanner'}</span></div>`;
+      return `<div class="rowb"><div class="row"><div style="flex:1;min-width:0"><b>${absEsc(b.nom)}</b> ${sc && sc.state === 'on' ? '<span class="pill w">scan en cours</span>' : ''}${pb ? `<span class="pill b">${absN(S('issues'), 0)} problème(s)</span>` : ''}<div class="sm">${absN(S('items'), 0)} élément(s) · ${absH(S('duration'))} · ${absN(S('size'), 1)} Go</div><div class="sm">Dernier scan : ${d} · dernier ajout : ${da}</div></div><span class="btn o ${sc && sc.state === 'on' ? 'occ' : ''}" data-a="scan" data-id="${btn}">${sc && sc.state === 'on' ? '⟳ Scan en cours…' : '⟳ Scanner'}</span></div>${this._derniers(b, ra)}</div>`;
     }).join('') || '<div class="sm">Aucune bibliothèque trouvée.</div>';
     const A = this._annee;
     const annee = this._anneeErr ? `<div class="sm">${absEsc(this._anneeErr)}</div>` : !A ? '<div class="sm">Chargement…</div>' : `<div class="grid">${t(A.books_finished, 'Livres finis', 'ok')}${t(A.sessions, 'Sessions')}${t(`${Math.round(A.hours)} h`, 'Écoutées', 'pri')}</div><div class="sp"></div><div class="sm">Livres ${Math.round(A.book_hours)} h · Podcasts ${Math.round(A.podcast_hours)} h${A.top_month ? ` · mois record : ${absEsc(A.top_month.name)} (${Math.round(A.top_month.hours)} h)` : ''}</div>${A.top_authors && A.top_authors.length ? `<div class="sm">Auteurs : ${A.top_authors.slice(0, 3).map((x) => absEsc(x.name || x)).join(', ')}</div>` : ''}`;
@@ -125,7 +137,7 @@ const ABS_CSS = `
 .t.pri b{color:var(--primary-color)}.t.ok b{color:var(--success-color,#43a047)}
 .pill{display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:800;background:color-mix(in srgb,var(--success-color,#43a047) 18%,transparent);color:var(--success-color,#43a047)}
 .pill.w{background:color-mix(in srgb,var(--warning-color,#fb8c00) 18%,transparent);color:var(--warning-color,#fb8c00)}.pill.b{background:color-mix(in srgb,var(--error-color,#e53935) 18%,transparent);color:var(--error-color,#e53935)}
-.row0{display:flex;gap:10px;align-items:center;margin-bottom:8px}.row{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--divider-color);font-size:13px}.row:first-child{border-top:0}
+.rowb{border-top:1px solid var(--divider-color)}.rowb:first-child{border-top:0}.rowb .row{border-top:0}.rowaj{padding:0 0 8px}.btn.s{padding:5px 9px;font-size:11px}.ajouts{margin-top:6px;border-left:2px solid var(--divider-color);padding-left:8px}.aj{display:flex;gap:8px;align-items:center;padding:5px 0}.aj .cv{width:36px;height:36px;border-radius:6px;overflow:hidden;flex:none;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,color-mix(in srgb,var(--primary-color) 40%,transparent),color-mix(in srgb,var(--warning-color,#fb8c00) 35%,transparent))}.aj .cv img{width:100%;height:100%;object-fit:cover}a.btn{text-decoration:none;color:var(--primary-text-color)}.row0{display:flex;gap:10px;align-items:center;margin-bottom:8px}.row{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--divider-color);font-size:13px}.row:first-child{border-top:0}
 .cov{width:56px;height:56px;border-radius:8px;overflow:hidden;flex:none;display:flex;align-items:center;justify-content:center;font-size:22px;background:linear-gradient(135deg,color-mix(in srgb,var(--primary-color) 40%,transparent),color-mix(in srgb,var(--warning-color,#fb8c00) 35%,transparent))}.cov img{width:100%;height:100%;object-fit:cover}
 .nom{display:block;word-break:break-word;font-size:13px}.sm{font-size:11px;color:var(--secondary-text-color);font-weight:600}.sm.ok{color:var(--success-color,#43a047);margin-top:6px}
 .bar{height:6px;border-radius:3px;background:var(--divider-color);overflow:hidden;margin:5px 0}.bar i{display:block;height:100%;background:var(--primary-color)}
