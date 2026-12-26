@@ -1715,7 +1715,7 @@ class SeerrCard extends HTMLElement {
     let rech = `<input name="q" placeholder="Chercher un film ou une série…" autocomplete="off"><span class="btn" data-a="chercher">🔍 Chercher</span>`;
     if (this._recherche === 'charge') rech += '<div class="sm" style="margin-top:8px">Recherche…</div>';
     else if (Array.isArray(this._recherche)) rech += (this._recherche.map((x) => {
-      const ms = x.mediaInfo && x.mediaInfo.status, dej = ms && ms >= 2 && ms !== 6, lab = { 2: 'En attente', 3: 'En cours', 4: 'Partiel', 5: 'Disponible' }[ms];
+      const ms = x.mediaInfo && x.mediaInfo.status, dej = ms >= 2 && ms <= 5, lab = { 2: 'En attente', 3: 'En cours', 4: 'Partiel', 5: 'Disponible' }[ms];
       return `<div class="row">${this._poster(x.posterPath)}<div style="flex:1;min-width:0"><b class="nom">${srrEsc(x.title || x.name)}</b><div class="sm">${x.mediaType === 'tv' ? 'Série' : 'Film'} · ${String(x.releaseDate || x.firstAirDate || '').slice(0, 4) || '–'}</div></div>${dej ? `<span class="pill ${ms === 5 ? '' : 'p'}">${lab}</span>` : `<span class="btn" data-a="demander" data-t="${x.mediaType}" data-id="${x.id}">＋ Demander</span>`}</div>`;
     }).join('') || '<div class="sm" style="margin-top:8px">Aucun résultat.</div>');
     if (this._msg) rech += `<div class="sm ok">${srrEsc(this._msg)}</div>`;
