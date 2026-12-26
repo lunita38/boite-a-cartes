@@ -1708,12 +1708,15 @@ class SeerrCard extends HTMLElement {
     if (this._err) demandes = `<div class="hach zone">${srrEsc(this._err)}</div><span class="btn o" style="margin-top:8px" data-a="actualiser">⟳ Réessayer</span>`;
     else if (!D) demandes = '<div class="sm">Chargement…</div>';
     else {
-      const liste = D.filter((r) => qok(r) && (this._filtre === 'toutes' || srrStatut(r).cle === this._filtre));
+      const gp = {}, ordre = [];
+      D.filter(qok).forEach((r) => { const k = r.type + (r.media && r.media.tmdbId); if (!gp[k]) { gp[k] = []; ordre.push(k); } gp[k].push(r); });
+      const liste = ordre.map((k) => gp[k].sort((a, b) => !!a.is4k - !!b.is4k)).filter((g) => this._filtre === 'toutes' || g.some((r) => srrStatut(r).cle === this._filtre));
       demandes = `<div class="chips">${SRR_QUALITES.map(([k, l]) => `<span class="chip ${k === this._qual ? 'on' : ''}" data-a="qual" data-q="${k}">${l}</span>`).join('')}</div><div class="chips">${SRR_FILTRES.map(([k, l]) => `<span class="chip ${k === this._filtre ? 'on' : ''}" data-a="filtre" data-f="${k}">${l}${k !== 'toutes' ? ' ' + (cnt[k] || 0) : ''}</span>`).join('')}</div>` +
-        (liste.slice(0, 40).map((r) => {
-          const ti = (r.media && this._titres[`${r.type}${r.media.tmdbId}`]) || {}, st = srrStatut(r);
-          const qui = r.requestedBy && (r.requestedBy.displayName || r.requestedBy.username), date = r.updatedAt || r.createdAt;
-          return `<div class="row">${this._poster(ti.p, r.is4k ? '4K' : 'HD')}<div style="flex:1;min-width:0"><b class="nom">${srrEsc(ti.t || '…')}${ti.a ? ` <span class="sm">(${ti.a})</span>` : ''}</b><div class="sm">${r.type === 'tv' ? 'Série' : 'Film'}${qui ? ' · ' + srrEsc(qui) : ''}${date ? ' · ' + new Date(date).toLocaleDateString('fr-FR') : ''}</div></div><span class="pill ${st.c}">${st.l}</span></div>`;
+        (liste.slice(0, 40).map((g) => {
+          const r = g[0], ti = (r.media && this._titres[`${r.type}${r.media.tmdbId}`]) || {};
+          const qui = r.requestedBy && (r.requestedBy.displayName || r.requestedBy.username), date = g.map((x) => x.updatedAt || x.createdAt).sort().pop();
+          const pills = g.map((x) => { const st = srrStatut(x); return `<span class="pill ${st.c}"><b>${x.is4k ? '4K' : 'HD'}</b> · ${st.l}</span>`; }).join('');
+          return `<div class="row">${this._poster(ti.p, g.map((x) => (x.is4k ? '4K' : 'HD')))}<div style="flex:1;min-width:0"><b class="nom">${srrEsc(ti.t || '…')}${ti.a ? ` <span class="sm">(${ti.a})</span>` : ''}</b><div class="sm">${r.type === 'tv' ? 'Série' : 'Film'}${qui ? ' · ' + srrEsc(qui) : ''}${date ? ' · ' + new Date(date).toLocaleDateString('fr-FR') : ''}</div><div class="pills">${pills}</div></div></div>`;
         }).join('') || '<div class="sm">Aucune demande dans cette catégorie.</div>') + (liste.length > 40 ? `<div class="sm">… et ${liste.length - 40} autres</div>` : '') +
         `<span class="btn o" style="margin-top:8px" data-a="actualiser">⟳ Actualiser</span>`;
     }
@@ -1729,7 +1732,7 @@ class SeerrCard extends HTMLElement {
     sr.innerHTML = `<style>${SRR_CSS}</style><ha-card><div class="hd"><span class="e">🍿</span>${srrEsc(this._c.title)}<span class="r">${pastille}</span></div>${tuiles}${fold('demandes', '⏳', 'Demandes' + (D ? ` (${D.length})` : ''), demandes)}${fold('recherche', '🔍', 'Chercher et demander', rech)}</ha-card>`;
     if (foc && val != null) { const n = sr.querySelector('input[name=q]'); if (n) { n.value = val; n.focus(); } }
   }
-  _poster(p, q) { return `<div class="cov">${p ? `<img src="${SRR_IMG}${srrEsc(p)}" loading="lazy" onerror="this.remove()">` : '🎬'}${q ? `<span class="q ${q === '4K' ? 'k4' : ''}">${q}</span>` : ''}</div>`; }
+  _poster(p, q) { return `<div class="cov">${p ? `<img src="${SRR_IMG}${srrEsc(p)}" loading="lazy" onerror="this.remove()">` : '🎬'}${q ? `<div class="qs">${[].concat(q).map((x) => `<span class="q ${x === '4K' ? 'k4' : ''}">${x}</span>`).join('')}</div>` : ''}</div>`; }
 }
 const SRR_CSS = `
 :host{display:block}ha-card{overflow:hidden;border-radius:10px;box-shadow:none;border:1px solid var(--divider-color)}
@@ -1743,7 +1746,7 @@ const SRR_CSS = `
 .pill.w{background:color-mix(in srgb,var(--warning-color,#fb8c00) 18%,transparent);color:var(--warning-color,#fb8c00)}.pill.b{background:color-mix(in srgb,var(--error-color,#e53935) 18%,transparent);color:var(--error-color,#e53935)}
 .pill.p{background:color-mix(in srgb,var(--primary-color) 18%,transparent);color:var(--primary-color)}.pill.g{background:color-mix(in srgb,var(--secondary-text-color) 18%,transparent);color:var(--secondary-text-color)}
 .row{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--divider-color);font-size:13px}.row:first-of-type{border-top:0}
-.q{position:absolute;left:0;right:0;bottom:0;text-align:center;font-size:11px;font-weight:900;letter-spacing:.5px;line-height:1;padding:3px 0;background:var(--primary-color);color:var(--text-primary-color,#fff)}.q.k4{background:var(--warning-color,#fb8c00);color:#1d1d1d}
+.qs{position:absolute;left:0;right:0;bottom:0;display:flex}.pills{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}.q{flex:1;text-align:center;font-size:11px;font-weight:900;letter-spacing:.5px;line-height:1;padding:3px 0;background:var(--primary-color);color:var(--text-primary-color,#fff)}.q.k4{background:var(--warning-color,#fb8c00);color:#1d1d1d}
 .cov{position:relative;width:42px;height:60px;border-radius:6px;overflow:hidden;flex:none;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,color-mix(in srgb,var(--primary-color) 40%,transparent),color-mix(in srgb,var(--warning-color,#fb8c00) 35%,transparent))}.cov img{width:100%;height:100%;object-fit:cover}
 .nom{display:block;word-break:break-word;font-size:13px}.sm{font-size:11px;color:var(--secondary-text-color);font-weight:600}.sm.ok{color:var(--success-color,#43a047);margin-top:6px}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}.chip{padding:5px 10px;border-radius:14px;border:1px solid var(--divider-color);font-size:12px;font-weight:700;cursor:pointer}
