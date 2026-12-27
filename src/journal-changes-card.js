@@ -130,6 +130,17 @@ class JournalChangesCard extends HTMLElement {
     if (diff === 1) return 'DEMAIN';
     return d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }).toUpperCase();
   }
+  // Détail d'un évènement de calendrier : les descriptions « Statistiques journalières » sont mises en pastilles
+  _calDetail(d) {
+    if (!d) return '';
+    const out = [];
+    let m = d.match(/Mode ([^.]+)\./); if (m) out.push(['mdi:weather-partly-cloudy', m[1]]);
+    m = d.match(/Index de chauffe à ([0-9.]+) ?%/); if (m) out.push(['mdi:fire', m[1].replace('.', ',') + ' %']);
+    m = d.match(/Planning de chauffe : ([^.]+)\./); if (m) out.push(['mdi:calendar-clock', m[1]]);
+    m = d.match(/en moyenne ([0-9.]+) ?°c/i); if (m) out.push(['mdi:thermometer', m[1].replace('.', ',') + ' °C']);
+    if (!out.length) return `<div style="font-size:10.5px;color:var(--secondary-text-color);margin-top:1px">${this._esc(d)}</div>`;
+    return `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px">${out.map(c => `<span style="display:inline-flex;align-items:center;gap:3px;border-radius:9px;padding:1px 7px 1px 5px;font-size:10px;font-weight:700;white-space:nowrap;color:var(--primary-text-color);background:var(--secondary-background-color)"><ha-icon icon="${c[0]}" style="--mdc-icon-size:12px"></ha-icon>${this._esc(c[1])}</span>`).join('')}</div>`;
+  }
   _row(e, fut) {
     const c = this._c, col = this._col(e.src), s = c.sources[e.src] || {};
     const o = this._hass && this._hass.states[s.entity];
@@ -137,7 +148,7 @@ class JournalChangesCard extends HTMLElement {
     let title = '', det = '';
     if (e.kind === 'calendar') {
       title = e.title;
-      det = e.detail ? `<div style="font-size:10.5px;color:var(--secondary-text-color);margin-top:1px">${this._esc(e.detail)}</div>` : '';
+      det = this._calDetail(e.detail);
     } else {
       let a = e.kind === 'attribute' ? this._fmtAttr(o, s.attribute, e.to) : this._fmtState(o, e.to);
       let b = e.from === undefined || e.from === null ? '' : (e.kind === 'attribute' ? this._fmtAttr(o, s.attribute, e.from) : this._fmtState(o, e.from));
