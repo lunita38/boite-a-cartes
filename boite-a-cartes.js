@@ -3497,13 +3497,22 @@ class TrajetTrainCard extends HTMLElement {
       const carte = ttCarte({ W, H, points: [moi], sombre, gares: [], moi, focus: true });
       return `${entete('position seule')}<div style="padding:8px 12px;font-size:12px;color:var(--secondary-text-color);font-family:Arial,sans-serif">Coordonnées des gares absentes : mets Composteur à jour (1.7.2).</div>${carte}`;
     }
-    const tr0 = ttTrace(arrets);
+    // Tracé : voies entre gares (`jambes` de Composteur) ou, à défaut, lignes droites entre les gares.
+    const jb = Array.isArray(s.jambes) && s.jambes.length === arrets.length - 1 ? s.jambes : null;
+    const trace = [{ lon: arrets[0].lon, lat: arrets[0].lat }];
+    const idx = [0];
+    for (let i = 1; i < arrets.length; i++) {
+      (jb ? jb[i - 1].slice(1) : [[arrets[i].lon, arrets[i].lat]]).forEach((p) => trace.push({ lon: +p[0], lat: +p[1] }));
+      idx.push(trace.length - 1);
+    }
+    const tr0 = ttTrace(trace);
+    const sd = idx.map((i) => tr0.c[i]);
     const kn = [];
     arrets.forEach((a, i) => {
       const ta = a.pa != null ? a.pa : a.pd, td = a.pd != null ? a.pd : a.pa;
       if (ta == null) return;
-      kn.push({ t: ta, d: tr0.c[i] });
-      if (td !== ta) kn.push({ t: td, d: tr0.c[i] });
+      kn.push({ t: ta, d: sd[i] });
+      if (td !== ta) kn.push({ t: td, d: sd[i] });
     });
     const now = Date.now();
     const pj = ttProjeter(tr0, moi);
@@ -3522,7 +3531,7 @@ class TrajetTrainCard extends HTMLElement {
     else if (ecart <= -1) { etat = `⏱ En retard de ${-ecart} min sur l'horaire`; coul = '#e65100'; }
     else { etat = "✓ À l'heure"; coul = '#2e7d32'; }
     const fant = !horsTrajet && now >= debut && now <= fin ? ttPointA(tr0, ttDistPrevue(kn, now)) : null;
-    const suiv = arrets.findIndex((_, i) => tr0.c[i] > d + 0.3);
+    const suiv = arrets.findIndex((_, i) => sd[i] > d + 0.3);
     const ns = suiv >= 0 ? arrets[suiv] : null;
     const nsT = ns ? (ns.ra != null ? ns.ra : ns.pa != null ? ns.pa + retard * 6e4 : null) : null;
     const reste = Math.max(0, tr0.total - d);
@@ -3533,7 +3542,7 @@ class TrajetTrainCard extends HTMLElement {
     const finEst = fin + retard * 6e4;
     const tuile = (a, b2, c2) => `<div style="flex:1;min-width:0;border-radius:10px;background:color-mix(in srgb,var(--primary-text-color) 7%,transparent);padding:8px 4px;text-align:center"><div style="font-size:10px;color:var(--secondary-text-color)">${a}</div><div style="font-size:15px;font-weight:800;margin:2px 0;overflow-wrap:anywhere">${b2}</div><div style="font-size:10px;color:var(--secondary-text-color)">${c2}</div></div>`;
     const tuiles = cfg.tuiles === false ? '' : `<div style="display:flex;gap:8px;padding:10px 12px 0">${tuile('Prochaine gare', ns ? ttEsc(ns.nom) : '—', ns && nsT ? `${ttHeure(nsT)} · ${nsT > now ? 'dans ' + ttMin(nsT - now) : 'maintenant'}` : '')}${tuile('Vitesse', vit == null ? '—' : vit + ' km/h', 'GPS ' + ageTxt)}${tuile('Reste', Math.round(reste) + ' km', now < finEst ? '≈ ' + ttMin(finEst - now) : '')}</div>`;
-    const carte = ttCarte({ W, H, points: [...arrets, moi], sombre, trace: tr0, partie: horsTrajet ? null : ttPartie(tr0, d), gares: arrets, moi, fantome: fant, focus: this._focus });
+    const carte = ttCarte({ W, H, points: [...trace, moi], sombre, trace: tr0, partie: horsTrajet ? null : ttPartie(tr0, d), gares: arrets, moi, fantome: fant, focus: this._focus });
     const f = 'font-family:Arial,sans-serif;color:var(--primary-text-color)';
     return `${entete(now < debut ? 'à venir' : now > finEst + 15 * 6e4 ? 'terminé' : 'en cours', titre.toUpperCase())}<div style="${f}">
 <div style="display:flex;justify-content:space-between;gap:8px;padding:10px 12px 0"><div style="min-width:0"><b style="font-size:13px">${ttEsc(arrets[0].nom)}</b><div style="font-size:11px;color:var(--secondary-text-color)">${arrets[0].pd != null ? 'départ ' + ttHeure(arrets[0].pd) : ''}</div></div><div style="text-align:right;min-width:0"><b style="font-size:13px">${ttEsc(arrets[arrets.length - 1].nom)}</b><div style="font-size:11px;color:var(--secondary-text-color)">${arrets[arrets.length - 1].pa != null ? 'arrivée ' + ttHeure(arrets[arrets.length - 1].pa) + (retard >= 1 ? ` (+${retard} min)` : '') : ''}</div></div></div>

@@ -8,7 +8,7 @@ Nouvelle carte `trajet-train-card` (« Mon trajet ») : ta position GPS sur une 
 - Badge « en avance / à l'heure / en retard de X min » par rapport à l'horaire prévu, prochaine gare (heure, dans combien de temps), vitesse, distance et durée restantes.
 - Le train vient de l'agenda « Billets » (comme « Mes billets »), ou d'un numéro de train fixé à la main. Bouton « Suivre le train » pour zoomer sur ta position.
 - Demande Composteur 1.7.2 ou plus (coordonnées des gares dans `composteur.suivi_train`) et un traqueur GPS (appli HA). Réglable dans le formulaire.
-- Le tracé relie les gares en ligne droite (pas la vraie voie).
+- Le tracé suit les voies ferrées quand Composteur 1.7.2 les fournit (OpenStreetMap par défaut, ou données SNCF, au choix dans les options de Composteur) ; sinon il relie les gares en ligne droite.
 
 ## 1.3
 
