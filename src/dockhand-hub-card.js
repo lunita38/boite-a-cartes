@@ -72,6 +72,18 @@ function dhAnalyse(txt, hass) {
   } catch (e) { /* sans les prérequis */ }
   return r;
 }
+// pastille « canal » selon le tag de l'image : latest, version fixée, développement, préversion, autre
+function dhTag(image) {
+  const img = String(image || '').replace(/@.*$/, '');
+  const m = /:([^/:]+)$/.exec(img);
+  const tag = m ? m[1] : (img ? 'latest' : '');
+  if (!tag) return null;
+  if (/^(latest|stable|release|main|master)$/i.test(tag)) return { ic: '🔄', tag, lib: 'Dernière version (suit les mises à jour)' };
+  if (/(edge|dev|develop|nightly|snapshot|unstable|canary)/i.test(tag)) return { ic: '🧪', tag, lib: 'Version de développement' };
+  if (/(alpha|beta|rc|preview|pre)/i.test(tag)) return { ic: '🚧', tag, lib: 'Préversion' };
+  if (/^v?\d+([.\-_]\d+)*/.test(tag)) return { ic: '📌', tag, lib: 'Version fixée' };
+  return { ic: '🏷️', tag, lib: 'Tag personnalisé' };
+}
 function dhEsc(s) {
   return String(s === undefined || s === null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 }
@@ -221,7 +233,7 @@ class DockhandHubCard extends HTMLElement {
       return `<button class="tab ${e.id === env.id ? 'on' : ''}" data-act="tab" data-id="${e.id}">${dhEsc(e.nom)} <small>${ok}/${cs.length}</small>${mal ? '<i class="pt"></i>' : ''}</button>`;
     }).join('');
 
-    const pastilles = mien.map((k) => `<button class="dot ${k.cat} ${this._sel === k.d.id ? 'sel' : ''}" data-act="sel" data-id="${k.d.id}">${dhEsc(k.nom.slice(0, 2).toUpperCase())}${k.maj ? `<b class="up">↑</b>` : ''}${this._pAl(k)}</button>`).join('');
+    const pastilles = mien.map((k) => `<button class="dot ${k.cat} ${this._sel === k.d.id ? 'sel' : ''}" data-act="sel" data-id="${k.d.id}">${dhEsc(k.nom.slice(0, 2).toUpperCase())}${k.maj ? `<b class="up">↑</b>` : ''}${this._pAl(k)}${this._pTag(k)}</button>`).join('');
     const detail = this._detail(mien.find((k) => k.d.id === this._sel));
 
     const blocs = [];
@@ -238,7 +250,7 @@ class DockhandHubCard extends HTMLElement {
     <div class="tabs">${onglets}</div>
     <div class="sec"><div class="st">Conteneurs <span>touche = détail</span></div>
       <div class="dots">${pastilles}</div>
-      <div class="leg"><i class="ok"></i>marche <i class="arrete"></i>arrêté <i class="cree"></i>créé <i class="attention"></i>à voir <b class="up2">↑</b>MAJ</div>
+      <div class="leg"><i class="ok"></i>marche <i class="arrete"></i>arrêté <i class="cree"></i>créé <i class="attention"></i>à voir <b class="up2">↑</b>MAJ · 🔄 latest 📌 version fixée 🧪 dev/edge 🚧 préversion</div>
       ${detail}
     </div>
     ${blocs.join('')}
@@ -391,6 +403,7 @@ class DockhandHubCard extends HTMLElement {
     const mesures = (k.cpu !== undefined || k.mem !== undefined)
       ? `<div class="mes">${k.cpu !== undefined ? `CPU ${dhNb(k.cpu, 1)} %` : ''}${k.mem !== undefined ? ` · mémoire ${dhMo(k.mem)}${k.memPct ? ` (${dhNb(k.memPct, 1)} %)` : ''}` : ''}</div>` : '';
     return `<div class="det ${k.cat}"><div class="dh"><b>${dhEsc(k.nom)}</b><button class="x" data-act="sel" data-id="${k.d.id}">✕</button></div>
+      ${(() => { const t = dhTag(k.image); return t ? `<div class="mes">${t.ic} ${dhEsc(t.lib)} · <b>${dhEsc(t.tag)}</b></div>` : ''; })()}
       <div class="mes">${etatTxt}${sante}${k.version ? ` · ${dhEsc(k.version)}` : ''}${k.maj ? ` → <b>${dhEsc((this._nv[k.idMaj] || k.majVersion) || 'nouvelle version')}</b>` : ''}</div>${mesures}
       ${k.maj ? this._bandeaux(k.idMaj) + this._notes(k.idMaj, 'det_' + k.d.id, k.image) : ''}${this._courbes(k)}${this._npmDe(k)}
       <div class="row act">${actions.join('')}</div></div>`;
@@ -493,6 +506,11 @@ class DockhandHubCard extends HTMLElement {
     if (a.brk) l.push(['er', 'Rupture de compatibilité annoncée']);
     if (a.prqUnk.length && !a.prqKo.length) l.push(['am', `Prérequis à vérifier : ${a.prqUnk.slice(0, 3).join(' · ')}`]);
     return l;
+  }
+
+  _pTag(k) {
+    const t = dhTag(k.image);
+    return t ? `<b class="tg">${t.ic}</b>` : '';
   }
 
   _pAl(k) {
@@ -787,6 +805,7 @@ button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;paddin
 .dot.ok{background:var(--ok)}.dot.arrete{background:var(--er)}.dot.attention{background:var(--wa)}
 .dot.cree,.dot.indispo{background:repeating-linear-gradient(45deg,var(--gr) 0 4px,transparent 4px 8px);color:var(--tx);border:1px solid var(--gr)}
 .dot.sel{outline:2px solid var(--bl);outline-offset:1px}
+.tg{position:absolute;bottom:-5px;right:-4px;width:16px;height:16px;border-radius:50%;background:var(--cf);border:1px solid var(--gr);font-size:10px;line-height:14px;text-align:center}
 .up{position:absolute;top:-5px;right:-4px;background:var(--bl);color:#fff;border-radius:50%;width:15px;height:15px;font-size:10px;line-height:15px}
 .leg{font-size:11px;color:var(--sb)}.leg i{display:inline-block;width:9px;height:9px;border-radius:3px;margin:0 3px 0 8px;vertical-align:middle}.leg i:first-child{margin-left:0}
 i.ok{background:var(--ok)}i.arrete{background:var(--er)}i.attention{background:var(--wa)}i.cree,i.indispo{background:repeating-linear-gradient(45deg,var(--gr) 0 3px,transparent 3px 6px);border:1px solid var(--gr)}
