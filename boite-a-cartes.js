@@ -1002,16 +1002,14 @@ class DockhandHubCard extends HTMLElement {
       const dom = (st.attributes.domain_names || [])[0] || '';
       const label = dom.split('.')[0];
       let cible = liens[label] || liens[dom];
+      const ap0 = api && api[dom];
+      // rattachement prudent : nom d'hôte exact, sinon nom exact du sous-domaine (jamais « contient »)
+      if (!cible && ap0) cible = noms.find((n) => n === ap0.hote);
       if (!cible) {
-        const alias = { ha: 'homeassistant', ma: 'music-assistant-beta', bw: 'bitwarden', omni: 'omni-tools', ma_: '' }[label];
-        const essais = [alias, label].filter(Boolean);
-        for (const x of essais) {
-          cible = noms.find((n) => n === x) || noms.find((n) => n.includes(x)) || noms.find((n) => x.includes(n) && n.length > 3);
-          if (cible) break;
-        }
+        const alias = { ha: 'homeassistant', ma: 'music-assistant-beta', bw: 'bitwarden', omni: 'omni-tools' }[label];
+        cible = noms.find((n) => n === label) || (alias ? noms.find((n) => n === alias) : undefined);
       }
       const ap = api && api[dom];
-      if (!cible && ap) cible = noms.find((n) => n === ap.hote) || cible;
       res.push({ eid: e.entity_id, dom, label, cible: cible || null, actif: st.state === 'on', ap: ap || null });
     }
     res.sort((a, b) => a.dom.localeCompare(b.dom));
@@ -1022,7 +1020,7 @@ class DockhandHubCard extends HTMLElement {
   _npmDe(k) {
     const hs = this._npmHotes().filter((x) => x.cible === k.court);
     if (!hs.length) return '';
-    return `<div class="npm">${hs.map((x) => `<div class="li"><i class="${this._hass.states[x.eid].state === 'on' ? 'ok' : 'arrete'}"></i><a href="https://${dhEsc(x.dom)}" target="_blank" rel="noopener">🌐 ${dhEsc(x.dom)}</a>${x.ap ? `<small> → :${dhEsc(x.ap.port)}</small>` : ''}<button class="btn" data-act="confirm" data-do="${this._hass.states[x.eid].state === 'on' ? 'off' : 'on'}" data-e="${x.eid}">${this._hass.states[x.eid].state === 'on' ? 'Désactiver' : 'Activer'}</button></div>`).join('')}</div>`;
+    return `<div class="npm">${hs.map((x) => `<div class="li"><i class="${this._hass.states[x.eid].state === 'on' ? 'ok' : 'arrete'}"></i><a href="https://${dhEsc(x.dom)}" target="_blank" rel="noopener">🌐 ${dhEsc(x.dom)}</a>${x.ap ? `<small> → ${dhEsc(x.ap.hote)}:${dhEsc(x.ap.port)}</small>` : ''}<button class="btn" data-act="confirm" data-do="${this._hass.states[x.eid].state === 'on' ? 'off' : 'on'}" data-e="${x.eid}">${this._hass.states[x.eid].state === 'on' ? 'Désactiver' : 'Activer'}</button></div>`).join('')}</div>`;
   }
 
   _blocNpm() {
