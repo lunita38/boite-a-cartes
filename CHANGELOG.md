@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.4
+
+`trajet-train-card`, frise « Prévu et réel » : l'heure réelle d'une gare est maintenant celle où le téléphone quitte la gare (départ), et pour la gare d'arrivée celle où il y arrive. Avant, c'était le point le plus proche de la gare, ce qui donnait des retards faux quand le téléphone restait un moment à proximité (attente, correspondance). Les positions sont cherchées dans un rayon de 1,5 km autour de la gare ; sans position dans ce rayon, le point le plus proche (à moins de 3 km) sert de repli.
+
 ## 1.4.3
 
 `trajet-train-card` : affichage immédiat. La carte demande d'abord le train avec des lignes droites (réponse rapide), puis remplace par le tracé des vraies voies dès que Composteur les a chargées. Plus de blocage sur « Recherche du train… » pendant le téléchargement des voies.
