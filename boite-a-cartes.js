@@ -629,7 +629,7 @@ class DockhandHubCard extends HTMLElement {
       else if (sante === 'unhealthy') cat = 'attention';
       return {
         d, nom: dhCourt(d.nom.split(' – ').pop()), etat, sante, maj, cat, idMaj, idSw, idRe,
-        cpu: st(idCpu), mem: st(idMem), memPct: st(idMemPct), idCpu, idMem, idMemPct, via: d.via, image: idEtat && h.states[idEtat] ? h.states[idEtat].attributes.image || '' : '', version: d.version, court: dhCourt(d.nom.split(' – ').pop()),
+        cpu: st(idCpu), mem: st(idMem), memPct: st(idMemPct), idCpu, idMem, idMemPct, via: d.via, env: env.id, image: idEtat && h.states[idEtat] ? h.states[idEtat].attributes.image || '' : '', version: d.version, court: dhCourt(d.nom.split(' – ').pop()),
         majVersion: idMaj ? h.states[idMaj].attributes.latest_version : null,
       };
     }).sort((a, b) => a.nom.localeCompare(b.nom));
@@ -995,14 +995,35 @@ class DockhandHubCard extends HTMLElement {
     return c ? c.hotes : null;
   }
 
+  // IP de chaque environnement : « connection_host » du capteur En ligne, sinon l'hôte de Dockhand (socket local)
+  _ipsEnv() {
+    const h = this._hass;
+    const { devs, envs } = this._index();
+    const srv = Object.values(devs).find((d) => d.model === 'Dockhand');
+    const ipSrv = srv ? ((/\((.+?):\d+\)/.exec(srv.nom) || [])[1] || '') : '';
+    const m = {};
+    envs.forEach((e) => {
+      const id = e.ents.find((i) => i.startsWith('binary_sensor.') && h.states[i] && h.states[i].attributes.connection_port !== undefined);
+      const ip = id ? h.states[id].attributes.connection_host : '';
+      m[e.id] = ip || ipSrv;
+    });
+    return m;
+  }
+
   _npmHotes() {
     const h = this._hass;
     const api = this._npmApi();
     if (this._npmCache && this._npmNb === Object.keys(h.entities || {}).length) return this._npmCache;
     const liens = this._config.npm_liens || {};
-    const noms = [];
-    Object.values(this._index().devs).forEach((d) => {
-      if (d.model === 'Container') noms.push(dhCourt(d.nom.split(' – ').pop()));
+    const ips = this._ipsEnv();
+    const { devs, envs } = this._index();
+    // noms de conteneurs par environnement
+    const noms = {};
+    envs.forEach((e) => { noms[e.id] = []; });
+    Object.values(devs).forEach((d) => {
+      if (d.model !== 'Container') return;
+      const e = envs.find((x) => d.nom.startsWith(`${x.nom} – Containers – `));
+      if (e) noms[e.id].push(dhCourt(d.nom.split(' – ').pop()));
     });
     const res = [];
     for (const e of Object.values(h.entities || {})) {
@@ -1011,16 +1032,20 @@ class DockhandHubCard extends HTMLElement {
       if (!st) continue;
       const dom = (st.attributes.domain_names || [])[0] || '';
       const label = dom.split('.')[0];
-      let cible = liens[label] || liens[dom];
-      const ap0 = api && api[dom];
-      // rattachement prudent : nom d'hôte exact, sinon nom exact du sous-domaine (jamais « contient »)
-      if (!cible && ap0) cible = noms.find((n) => n === ap0.hote);
-      if (!cible) {
-        const alias = { ha: 'homeassistant', ma: 'music-assistant-beta', bw: 'bitwarden', omni: 'omni-tools' }[label];
-        cible = noms.find((n) => n === label) || (alias ? noms.find((n) => n === alias) : undefined);
+      const ap = api && api[dom] ? api[dom] : null;
+      // l'environnement est celui dont l'IP est l'adresse de renvoi
+      const envIds = ap ? envs.filter((x) => ips[x.id] && ips[x.id] === ap.hote).map((x) => x.id) : [];
+      const portee = envIds.length ? envIds : envs.map((x) => x.id);
+      const alias = { ha: 'homeassistant', ma: 'music-assistant-beta', bw: 'bitwarden', omni: 'omni-tools' }[label];
+      let cible = null;
+      let env = null;
+      const forc = liens[label] || liens[dom];
+      for (const id of portee) {
+        const l = noms[id];
+        const t = (forc && l.find((n) => n === forc)) || (ap && l.find((n) => n === ap.hote)) || l.find((n) => n === label) || (alias && l.find((n) => n === alias));
+        if (t) { cible = t; env = id; break; }
       }
-      const ap = api && api[dom];
-      res.push({ eid: e.entity_id, dom, label, cible: cible || null, actif: st.state === 'on', ap: ap || null });
+      res.push({ eid: e.entity_id, dom, label, cible, env, actif: st.state === 'on', ap });
     }
     res.sort((a, b) => a.dom.localeCompare(b.dom));
     this._npmCache = res; this._npmNb = Object.keys(h.entities || {}).length;
@@ -1028,7 +1053,7 @@ class DockhandHubCard extends HTMLElement {
   }
 
   _npmDe(k) {
-    const hs = this._npmHotes().filter((x) => x.cible === k.court);
+    const hs = this._npmHotes().filter((x) => x.cible === k.court && x.env === k.env);
     if (!hs.length) return '';
     return `<div class="npm">${hs.map((x) => `<div class="li"><i class="${this._hass.states[x.eid].state === 'on' ? 'ok' : 'arrete'}"></i><a href="https://${dhEsc(x.dom)}" target="_blank" rel="noopener">🌐 ${dhEsc(x.dom)}</a>${x.ap ? `<small> → ${dhEsc(x.ap.hote)}:${dhEsc(x.ap.port)}</small>` : ''}<button class="btn" data-act="confirm" data-do="${this._hass.states[x.eid].state === 'on' ? 'off' : 'on'}" data-e="${x.eid}">${this._hass.states[x.eid].state === 'on' ? 'Désactiver' : 'Activer'}</button></div>`).join('')}</div>`;
   }
