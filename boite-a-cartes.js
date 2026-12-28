@@ -1309,12 +1309,25 @@ class DockhandHubCard extends HTMLElement {
     void ent;
     const certs = Object.keys(h.states).filter((id) => /^sensor\..*_cert_\d+$/.test(id) && h.states[id].state !== 'unavailable');
     const jours = (id) => Math.round((new Date(h.states[id].state) - Date.now()) / 86400000);
-    const lignesCert = certs.map((id) => { const j = jours(id); return `<div class="li"><i class="${j < 15 ? 'arrete' : j < 30 ? 'attention' : 'ok'}"></i><span>Certificat ${id.split('_').pop()}</span><em>expire dans ${j} j</em></div>`; }).join('');
+    const tuilesCert = certs.map((id) => {
+      const j = jours(id);
+      const a = h.states[id].attributes;
+      const fin = new Date(h.states[id].state);
+      const couleur = j < 15 ? 'er' : j < 30 ? 'wa' : 'ok';
+      const pct = Math.max(0, Math.min(100, (j / 90) * 100)); // un certificat Let's Encrypt dure 90 jours
+      const noms = (a.domain_names || []).map((n) => `<span class="dn">${dhEsc(n)}</span>`).join('');
+      const prov = { letsencrypt: "Let's Encrypt" }[a.provider] || a.provider || '';
+      const maj = a.modified_on ? new Date(String(a.modified_on).replace(' ', 'T') + 'Z') : null;
+      return `<div class="cert ${couleur}"><span class="wm">🔒</span>
+        <div class="ctop"><div class="cj"><b>${j}</b><span>jours</span></div>
+          <div class="cinfo"><b>${j < 15 ? '⚠️ À renouveler' : '✅ Valide'}</b><span>${dhEsc(prov)} · expire le ${fin.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}</span>${maj && !isNaN(maj) ? `<span>Renouvelé le ${maj.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' })}</span>` : ''}</div></div>
+        <div class="cbar"><u style="width:${pct}%"></u></div><div class="cdn">${noms}</div></div>`;
+    }).join('');
     const rattaches = hotes.filter((x) => x.cible);
     const orphelins = hotes.filter((x) => !x.cible);
     const ligne = (x) => `<div class="li ${x.actif ? '' : 'off'}"><i class="${x.actif ? 'ok' : 'arrete'}"></i><span><a href="https://${dhEsc(x.dom)}" target="_blank" rel="noopener">${dhEsc(x.dom)}</a>${x.ap ? `<br><small>→ ${dhEsc(x.ap.hote)}:${dhEsc(x.ap.port)}${x.cible ? ` (conteneur ${dhEsc(x.cible)})` : ''}</small>` : (x.cible ? `<br><small>→ conteneur ${dhEsc(x.cible)}</small>` : '')}${!x.cible || x.manuel || this._lienEdit === x.dom ? `<br>${this._selLien(x)}` : `<button class="lk" data-act="lienedit" data-dom="${dhEsc(x.dom)}" title="Changer le lien">✏️</button>`}</span><button class="btn" data-act="confirm" data-do="${x.actif ? 'off' : 'on'}" data-e="${x.eid}">${x.actif ? 'Désactiver' : 'Activer'}</button></div>`;
     const resume = idOn ? `${h.states[idOn].state} actifs${idOff && h.states[idOff].state !== '0' ? ` · ${h.states[idOff].state} désactivé${h.states[idOff].state > 1 ? 's' : ''}` : ''}` : `${hotes.length}`;
-    const corps = `${rattaches.map(ligne).join('')}${orphelins.length ? `<div class="sub">Sans conteneur reconnu (${orphelins.length}) : choisis le conteneur dans la liste</div>${orphelins.map(ligne).join('')}` : ''}${lignesCert ? `<div class="sub">Certificats</div>${lignesCert}` : ''}`;
+    const corps = `${rattaches.map(ligne).join('')}${orphelins.length ? `<div class="sub">Sans conteneur reconnu (${orphelins.length}) : choisis le conteneur dans la liste</div>${orphelins.map(ligne).join('')}` : ''}${tuilesCert ? `<div class="sub">🔒 Certificat${certs.length > 1 ? 's' : ''}</div>${tuilesCert}` : ''}`;
     const noteApi = this._npmApiC && this._npmApiC.erreur ? `<div class="vide">Ports indisponibles : commandes REST npm_token / npm_get non configurées (${dhEsc(this._npmApiC.erreur.slice(0, 80))}).</div>` : '';
     return this._bloc('npm', 'Nginx Proxy Manager', resume, noteApi + corps);
   }
@@ -1422,6 +1435,13 @@ i.ok{background:var(--ok)}i.arrete{background:var(--er)}i.attention{background:v
 .gr{width:100%;height:84px;display:block}.gr .hz{stroke:var(--gr);stroke-width:1;stroke-dasharray:2 4;vector-effect:non-scaling-stroke}.gr .hz.v{opacity:.6}
 .yl{position:absolute;right:0;font-size:9px;line-height:1;color:var(--sb);background:color-mix(in srgb,var(--cf) 70%,var(--gr));padding:0 2px;border-radius:3px}
 .ptf{position:absolute;width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:50%;border:2px solid var(--cf);box-sizing:content-box;transform:scale(.9)}
+.cert{position:relative;overflow:hidden;border-radius:14px;padding:12px 14px;color:#fff;margin-top:6px;box-shadow:0 2px 6px rgba(0,0,0,.28);font-family:Arial,Helvetica,sans-serif;background:linear-gradient(135deg,#43a047,#1b5e20)}
+.cert.wa{background:linear-gradient(135deg,#ffa000,#e65100)}.cert.er{background:linear-gradient(135deg,#e53935,#8e0000)}
+.cert .wm{font-size:86px;right:6px;bottom:-16px}
+.ctop{display:flex;align-items:center;gap:14px;position:relative}.cj{text-align:center;min-width:64px;background:rgba(255,255,255,.2);border-radius:12px;padding:6px 8px}.cj b{display:block;font-size:30px;line-height:1}.cj span{font-size:11px;opacity:.9}
+.cinfo b{display:block;font-size:15px}.cinfo span{display:block;font-size:12px;opacity:.92}
+.cbar{height:7px;border-radius:4px;background:rgba(255,255,255,.28);margin:10px 0 8px;overflow:hidden;position:relative}.cbar u{display:block;height:100%;background:#fff;border-radius:4px}
+.cdn{display:flex;flex-wrap:wrap;gap:6px;position:relative}.dn{font-size:11px;padding:2px 9px;border-radius:10px;background:rgba(255,255,255,.22)}
 .sl{margin-top:4px;width:100%;max-width:100%;font:inherit;font-size:12px;color:var(--tx);background:var(--cf);border:1px solid var(--gr);border-radius:8px;padding:3px 6px}.lk{font-size:11px;opacity:.7;margin-left:4px}
 .fd{display:block;width:100%;text-align:left;margin-top:10px;font-size:12px;font-weight:600;color:var(--sb)}
 .reg{margin-top:6px}.rg{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;padding:4px 0}.rg input,.rg select{width:110px;font:inherit;font-size:12px;color:var(--tx);background:var(--cf);border:1px solid var(--gr);border-radius:8px;padding:3px 6px}
