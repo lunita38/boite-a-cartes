@@ -1,6 +1,6 @@
 # Changelog
 
-## À venir
+## 1.5.0
 
 Nouvelle carte `dockhand-hub-card` (tableau de bord Dockhand) :
 
