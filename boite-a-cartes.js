@@ -1,5 +1,5 @@
-/* boite-a-cartes 1.4.3 — fichier généré par scripts/build.sh, ne pas modifier à la main */
-window.BOITE_A_CARTES_VERSION = "1.4.3";
+/* boite-a-cartes 1.4.4 — fichier généré par scripts/build.sh, ne pas modifier à la main */
+window.BOITE_A_CARTES_VERSION = "1.4.4";
 
 /* ===== audiobookshelf-card.js ===== */
 (() => {
@@ -3332,27 +3332,51 @@ function ttTempsPrevu(kn, d) {
   return kn[kn.length - 1].t;
 }
 
-/* Passage réel à chaque gare, d'après l'historique GPS : instant du point le plus proche de la gare (interpolé entre deux positions). */
+/* Passage réel à chaque gare, d'après l'historique GPS : heure du DÉPART de la gare (dernière position dans la zone de la gare),
+ * sauf pour la gare d'arrivée où c'est l'ARRIVÉE (première position dans la zone). Sans position dans la zone (GPS espacé),
+ * instant du point le plus proche (à moins de 3 km). */
 function ttPassages(hist, arrets) {
+  const R = 1.5;
   const pts = (hist || []).map((x) => {
     const a = x.a || x.attributes || {};
     const t = x.lu != null ? x.lu * 1000 : new Date(x.last_updated || x.last_changed).getTime();
     return a.latitude != null && !isNaN(t) ? { lat: +a.latitude, lon: +a.longitude, t } : null;
   }).filter(Boolean).sort((p, q) => p.t - q.t);
-  return arrets.map((g) => {
-    let best = null;
-    const k = Math.cos(ttRad(g.lat));
-    for (let i = 0; i < pts.length; i++) {
-      const a = pts[i], b = pts[i + 1] || pts[i];
-      const ax = (a.lon - g.lon) * k, ay = a.lat - g.lat, bx = (b.lon - g.lon) * k, by = b.lat - g.lat;
-      const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
-      const u = l2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l2)) : 0;
-      const q = { lon: g.lon + ax / k + (dx / k) * u, lat: g.lat + ay + dy * u };
-      const off = ttKm(g, q);
-      if (!best || off < best.off) best = { off, t: a.t + (b.t - a.t) * u };
+  const out = [];
+  let prev = -Infinity;
+  arrets.forEach((g, i) => {
+    const derniere = i === arrets.length - 1;
+    const l = pts.filter((p) => p.t > prev);
+    const dist = l.map((p) => ttKm(p, g));
+    let res = null;
+    const j = dist.findIndex((d) => d <= R);
+    if (j >= 0) {
+      if (derniere) {
+        res = j > 0 && dist[j] < dist[j - 1] ? l[j - 1].t + ((dist[j - 1] - R) / (dist[j - 1] - dist[j])) * (l[j].t - l[j - 1].t) : l[j].t;
+      } else {
+        let k = j;
+        while (k + 1 < l.length && dist[k + 1] <= R) k++;
+        if (k + 1 < l.length) res = l[k].t + ((R - dist[k]) / (dist[k + 1] - dist[k])) * (l[k + 1].t - l[k].t); // parti : sortie de la zone
+        // sinon : encore dans la gare, pas encore parti
+      }
+    } else {
+      // Aucune position dans la zone : point le plus proche de la trajectoire entre deux positions.
+      const k = Math.cos(ttRad(g.lat));
+      let best = null;
+      for (let m = 0; m < l.length - 1; m++) {
+        const a = l[m], b = l[m + 1];
+        const ax = (a.lon - g.lon) * k, ay = a.lat - g.lat, bx = (b.lon - g.lon) * k, by = b.lat - g.lat;
+        const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+        const u = l2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l2)) : 0;
+        const off = ttKm(g, { lon: g.lon + ax / k + (dx / k) * u, lat: g.lat + ay + dy * u });
+        if (!best || off < best.off) best = { off, t: a.t + (b.t - a.t) * u };
+      }
+      if (best && best.off <= 3) res = best.t;
     }
-    return best && best.off <= 3 ? best.t : null;
+    out.push(res);
+    if (res != null) prev = res;
   });
+  return out;
 }
 
 /* Fond de carte : tuiles OSM posées en pixels, tracé et repères dans un SVG de même repère. */
@@ -3623,7 +3647,7 @@ class TrajetTrainCard extends HTMLElement {
         const pill = dm == null ? '' : `<span style="margin-left:5px;border-radius:8px;padding:0 6px;font-size:10px;font-weight:800;color:${cd};background:color-mix(in srgb,${cd} 15%,transparent);white-space:nowrap">${dm === 0 ? 'à l\'heure' : (dm > 0 ? '+' : '−') + Math.abs(dm) + ' min'}</span>`;
         const proch = i === suiv;
         const dot = passe ? '#1e6fd9' : proch ? '#1e6fd9' : 'var(--divider-color)';
-        const src = gps[i] != null ? 'GPS' : sncf != null ? (passe ? 'SNCF' : 'estimé') : '';
+        const src = gps[i] != null ? (i === arrets.length - 1 ? 'GPS · arrivée' : 'GPS · départ') : sncf != null ? (passe ? 'SNCF' : 'estimé') : '';
         return `<div style="display:flex;align-items:center;gap:8px;padding:4px 0;position:relative"><span style="flex:0 0 12px;height:12px;border-radius:50%;box-sizing:border-box;border:2px solid ${dot};background:${passe ? dot : 'var(--card-background-color)'};z-index:1;margin-left:1px"></span><span style="flex:1;min-width:0;font-size:12px;font-weight:${proch ? 800 : 600};overflow-wrap:anywhere;${passe || proch ? '' : 'opacity:.7'}">${ttEsc(g.nom)}</span><span style="flex:0 0 42px;text-align:right;font-size:12px;color:var(--secondary-text-color)">${prevu != null ? ttHeure(prevu) : '—'}</span><span style="flex:0 0 118px;text-align:right;font-size:12px;font-weight:700;${passe ? '' : 'opacity:.65;font-style:italic'}">${reel != null ? ttHeure(reel) : '—'}${pill}${src ? `<div style="font-size:9px;font-weight:400;color:var(--secondary-text-color)">${src}</div>` : ''}</span></div>`;
       }).join('');
       frise = `<div style="padding:12px 12px 0"><div style="font-weight:800;font-size:12px;margin-bottom:4px">Prévu et réel, gare par gare</div><div style="display:flex;gap:8px;font-size:10px;color:var(--secondary-text-color);padding-left:21px"><span style="flex:1">Gare</span><span style="flex:0 0 42px;text-align:right">Prévu</span><span style="flex:0 0 118px;text-align:right">Réel</span></div><div style="position:relative"><span style="position:absolute;left:6px;top:12px;bottom:12px;width:2px;background:var(--divider-color)"></span>${rows}</div></div>`;

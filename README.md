@@ -10,8 +10,8 @@ Mes cartes Lovelace personnelles, regroupées dans un seul fichier pour HACS.
 ## Cartes
 `selecteur-etat-card`, `menu-tuiles-card`, `journal-changes-card`, `trace-automation-card`, `pastilles-alerte-card`, `cpap-synthese-card`, `transmission-gestion-card`, `audiobookshelf-card`, `seerr-card`, `trajet-train-card`.
 
-## Dernière version : 1.4.3
-`trajet-train-card` : affichage immédiat, les voies réelles remplacent les lignes droites une fois chargées. Voir le [CHANGELOG](CHANGELOG.md).
+## Dernière version : 1.4.4
+`trajet-train-card` : heure réelle de la frise = départ de la gare (arrivée pour la dernière). Voir le [CHANGELOG](CHANGELOG.md).
 
 ## Modifier une carte
 Éditer le fichier dans `src/`, lancer `scripts/build.sh`, changer la version dans `package.json` et ajouter la section au CHANGELOG. À la fusion sur `main`, le tag et la release sont créés automatiquement.
