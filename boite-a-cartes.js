@@ -943,20 +943,20 @@ class DockhandHubCard extends HTMLElement {
     try { txt = dhTexte(await h.callWS({ type: 'update/release_notes', entity_id: idMaj })); } catch (e) { txt = ''; }
     if (!txt) txt = dhTexte(st && st.attributes.release_summary);
     let source = '';
-    if (!txt) {
-      const depot = this._depot(image);
-      if (depot) {
-        try {
-          const r = await h.callWS({ type: 'maj_watch/github', path: `repos/${depot}/releases?per_page=30`, prio: 1 });
-          const l = JSON.parse((r && r.text) || '[]').filter((x) => !x.draft && !x.prerelease);
-          const norm = (v) => String(v || '').replace(/^v/, '');
-          const inst = norm(st && st.attributes.installed_version);
-          const i = l.findIndex((x) => norm(x.tag_name) === inst);
-          const liste = (i > 0 ? l.slice(0, i) : l.slice(0, 3)).slice(0, 5);
-          txt = liste.map((x) => `## ${x.name || x.tag_name}\n${(x.body || '').trim() || '_Pas de notes._'}`).join('\n\n');
-          if (txt) source = `\n\n_Source : GitHub ${depot} (via MAJ Watch)_`;
-        } catch (e) { txt = ''; }
-      }
+    // dépôt : d'abord le lien GitHub déjà présent dans les notes (donné par Dockhand), sinon déduit de l'image
+    const lien = /github\.com\/([\w.-]+)\/([\w.-]+)/.exec(txt || '') || /github\.com\/([\w.-]+)\/([\w.-]+)/.exec((st && st.attributes.release_url) || '');
+    const depot = lien ? `${lien[1]}/${lien[2]}` : this._depot(image);
+    if (depot) {
+      try {
+        const r = await h.callWS({ type: 'maj_watch/github', path: `repos/${depot}/releases?per_page=30`, prio: 1 });
+        const l = JSON.parse((r && r.text) || '[]').filter((x) => !x.draft && !x.prerelease);
+        const norm = (v) => String(v || '').replace(/^v/, '');
+        const inst = norm(st && st.attributes.installed_version);
+        const i = l.findIndex((x) => norm(x.tag_name) === inst);
+        const liste = (i > 0 ? l.slice(0, i) : i === 0 ? l.slice(0, 1) : l.slice(0, 3)).slice(0, 5);
+        const gh = liste.map((x) => `## ${x.name || x.tag_name}\n${(x.body || '').trim() || '_Pas de notes._'}`).join('\n\n');
+        if (gh) { txt = gh; source = `\n\n_Source : GitHub ${depot} (via MAJ Watch)_`; }
+      } catch (e) { /* on garde le texte de l'entité */ }
     }
     this._nt[idMaj] = txt ? txt + source : '';
     this._render();
