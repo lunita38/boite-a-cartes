@@ -42,6 +42,16 @@ function dhQuand(iso) {
   if (diff < 0) return `${d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })} ${h}`;
   return `${d.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' })} ${h}`;
 }
+// la réponse de update/release_notes peut être un texte ou un objet (selon la version de HA)
+function dhTexte(r) {
+  if (typeof r === 'string') return r;
+  if (!r || typeof r !== 'object') return '';
+  for (const k of ['release_notes', 'notes', 'changelog', 'body', 'text', 'content', 'markdown', 'description', 'result']) {
+    const t = dhTexte(r[k]);
+    if (t) return t;
+  }
+  return Object.keys(r).map((k) => dhTexte(r[k])).filter((t) => t).join('\n');
+}
 function dhEsc(s) {
   return String(s === undefined || s === null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 }
@@ -456,8 +466,8 @@ class DockhandHubCard extends HTMLElement {
     const h = this._hass;
     const st = h.states[idMaj];
     let txt = '';
-    try { txt = (await h.callWS({ type: 'update/release_notes', entity_id: idMaj })) || ''; } catch (e) { txt = ''; }
-    if (!txt) txt = (st && st.attributes.release_summary) || '';
+    try { txt = dhTexte(await h.callWS({ type: 'update/release_notes', entity_id: idMaj })); } catch (e) { txt = ''; }
+    if (!txt) txt = dhTexte(st && st.attributes.release_summary);
     let source = '';
     if (!txt) {
       const depot = this._depot(image);
