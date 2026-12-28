@@ -8,10 +8,10 @@ Mes cartes Lovelace personnelles, regroupées dans un seul fichier pour HACS.
 3. La ressource à déclarer est `/local/community/boite-a-cartes/boite-a-cartes.js` (type module).
 
 ## Cartes
-`selecteur-etat-card`, `menu-tuiles-card`, `journal-changes-card`, `trace-automation-card`, `pastilles-alerte-card`, `cpap-synthese-card`, `transmission-gestion-card`, `audiobookshelf-card`, `seerr-card`.
+`selecteur-etat-card`, `menu-tuiles-card`, `journal-changes-card`, `trace-automation-card`, `pastilles-alerte-card`, `cpap-synthese-card`, `transmission-gestion-card`, `audiobookshelf-card`, `seerr-card`, `trajet-train-card`.
 
-## Dernière version : 1.3.0
-Trois nouvelles cartes de gestion : `transmission-gestion-card` (Transmission, plusieurs instances), `audiobookshelf-card` (écoute, bibliothèques, serveur) et `seerr-card` (demandes HD/4K, problèmes, sorties, souhaits). Voir le [CHANGELOG](CHANGELOG.md).
+## Dernière version : 1.4.0
+Nouvelle carte `trajet-train-card` (« Mon trajet ») : ta position GPS sur une carte OpenStreetMap pendant un trajet en train, écart à l'horaire, prochaine gare. Demande Composteur 1.7.2. Voir le [CHANGELOG](CHANGELOG.md).
 
 ## Modifier une carte
 Éditer le fichier dans `src/`, lancer `scripts/build.sh`, changer la version dans `package.json` et ajouter la section au CHANGELOG. À la fusion sur `main`, le tag et la release sont créés automatiquement.
