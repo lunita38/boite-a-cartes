@@ -550,10 +550,27 @@ class DockhandHubCard extends HTMLElement {
     if (depot) {
       try {
         const r = await h.callWS({ type: 'maj_watch/github', path: `repos/${depot}/releases?per_page=30`, prio: 1 });
-        const l = JSON.parse((r && r.text) || '[]').filter((x) => !x.draft && !x.prerelease);
+        const brut = JSON.parse((r && r.text) || '[]').filter((x) => !x.draft);
         const norm = (v) => String(v || '').replace(/^v/, '');
         const inst = norm(st && st.attributes.installed_version);
-        const i = l.findIndex((x) => norm(x.tag_name) === inst);
+        // version préliminaire installée (-dev, -beta, -rc… ou image edge/beta/nightly) : les préversions comptent
+        const tagImg = String(image || '').split(':')[1] || '';
+        const pre = /(-|\.)(dev|alpha|beta|rc|pre|nightly|edge|snapshot)/i.test(inst) || /^(edge|dev|beta|alpha|nightly|rc|develop|unstable)/i.test(tagImg);
+        const l = brut.filter((x) => pre || !x.prerelease);
+        const nums = (v) => (String(v).match(/\d+/g) || []).slice(0, 3).map(Number);
+        const cmp = (a, b) => { const x = nums(a); const y = nums(b); for (let q = 0; q < 3; q += 1) { const d = (x[q] || 0) - (y[q] || 0); if (d) return d; } return 0; };
+        let i = l.findIndex((x) => norm(x.tag_name) === inst);
+        if (pre && /^\d/.test(inst)) {
+          // version préliminaire : releases plus récentes que la version numérique installée (sa propre base comprise si c'est une préversion)
+          i = l.findIndex((x) => cmp(x.tag_name, inst) <= 0);
+          if (i < 0) i = l.length;
+          if (i === 0) {
+            this._nt[idMaj] = `_Version de développement **${inst}**${tagImg ? ` (image « ${tagImg} »)` : ''} : aucune release plus récente que **${norm(l[0] && l[0].tag_name) || '?'}** n'est publiée sur GitHub, donc pas de changelog à afficher. Les nouveautés d'une image de développement sont dans les derniers commits du projet._\n\nhttps://github.com/${depot}/commits`;
+            this._al[idMaj] = dhAnalyse('', h);
+            this._render();
+            return;
+          }
+        }
         if (i > 0 && !/^v?\d+(\.\d+)+/.test(String(st && st.attributes.latest_version))) this._nv[idMaj] = l[0].tag_name; // la dernière « release » = version annoncée quand Dockhand ne donne qu'une empreinte
         const liste = (i > 0 ? l.slice(0, i) : i === 0 ? l.slice(0, 1) : l.slice(0, 3)).slice(0, 5);
         const gh = liste.map((x) => `## ${x.name || x.tag_name}\n${(x.body || '').trim() || '_Pas de notes._'}`).join('\n\n');
