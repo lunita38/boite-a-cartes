@@ -413,8 +413,36 @@ class DockhandHubCard extends HTMLElement {
   }
 
   /* ---------- Nginx Proxy Manager ---------- */
+  // Ports : lus via l'API NPM (rest_command npm_token puis npm_get), en lecture seule. Facultatif.
+  _npmApi() {
+    const c = this._npmApiC;
+    if (c && (Date.now() - c.t < 600000 || c.enCours)) return c.hotes;
+    this._npmApiC = { t: Date.now(), hotes: c ? c.hotes : null, enCours: true };
+    const cmd = (this._config.npm_commande_jeton || 'rest_command.npm_token').split('.');
+    const lec = (this._config.npm_commande_lecture || 'rest_command.npm_get').split('.');
+    const ws = (d, sv, data) => this._hass.callWS({ type: 'call_service', domain: d, service: sv, service_data: data, return_response: true });
+    (async () => {
+      try {
+        const jt = await ws(cmd[0], cmd[1], {});
+        const token = jt && jt.response && jt.response.content && jt.response.content.token;
+        if (!token) throw new Error('pas de jeton');
+        const r = await ws(lec[0], lec[1], { path: 'nginx/proxy-hosts', token });
+        const l = (r && r.response && r.response.content) || [];
+        const hotes = {};
+        (Array.isArray(l) ? l : []).forEach((x) => (x.domain_names || []).forEach((dn) => { hotes[dn] = { hote: x.forward_host, port: x.forward_port, schema: x.forward_scheme, actif: x.enabled }; }));
+        this._npmApiC = { t: Date.now(), hotes, enCours: false };
+      } catch (e) {
+        this._npmApiC = { t: Date.now(), hotes: {}, erreur: String((e && e.message) || e), enCours: false };
+      }
+      this._npmCache = null;
+      this._render();
+    })();
+    return c ? c.hotes : null;
+  }
+
   _npmHotes() {
     const h = this._hass;
+    const api = this._npmApi();
     if (this._npmCache && this._npmNb === Object.keys(h.entities || {}).length) return this._npmCache;
     const liens = this._config.npm_liens || {};
     const noms = [];
@@ -437,7 +465,9 @@ class DockhandHubCard extends HTMLElement {
           if (cible) break;
         }
       }
-      res.push({ eid: e.entity_id, dom, label, cible: cible || null, actif: st.state === 'on' });
+      const ap = api && api[dom];
+      if (!cible && ap) cible = noms.find((n) => n === ap.hote) || cible;
+      res.push({ eid: e.entity_id, dom, label, cible: cible || null, actif: st.state === 'on', ap: ap || null });
     }
     res.sort((a, b) => a.dom.localeCompare(b.dom));
     this._npmCache = res; this._npmNb = Object.keys(h.entities || {}).length;
@@ -447,7 +477,7 @@ class DockhandHubCard extends HTMLElement {
   _npmDe(k) {
     const hs = this._npmHotes().filter((x) => x.cible === k.court);
     if (!hs.length) return '';
-    return `<div class="npm">${hs.map((x) => `<div class="li"><i class="${this._hass.states[x.eid].state === 'on' ? 'ok' : 'arrete'}"></i><a href="https://${dhEsc(x.dom)}" target="_blank" rel="noopener">🌐 ${dhEsc(x.dom)}</a><button class="btn" data-act="confirm" data-do="${this._hass.states[x.eid].state === 'on' ? 'off' : 'on'}" data-e="${x.eid}">${this._hass.states[x.eid].state === 'on' ? 'Désactiver' : 'Activer'}</button></div>`).join('')}</div>`;
+    return `<div class="npm">${hs.map((x) => `<div class="li"><i class="${this._hass.states[x.eid].state === 'on' ? 'ok' : 'arrete'}"></i><a href="https://${dhEsc(x.dom)}" target="_blank" rel="noopener">🌐 ${dhEsc(x.dom)}</a>${x.ap ? `<small> → :${dhEsc(x.ap.port)}</small>` : ''}<button class="btn" data-act="confirm" data-do="${this._hass.states[x.eid].state === 'on' ? 'off' : 'on'}" data-e="${x.eid}">${this._hass.states[x.eid].state === 'on' ? 'Désactiver' : 'Activer'}</button></div>`).join('')}</div>`;
   }
 
   _blocNpm() {
@@ -463,10 +493,11 @@ class DockhandHubCard extends HTMLElement {
     const lignesCert = certs.map((id) => { const j = jours(id); return `<div class="li"><i class="${j < 15 ? 'arrete' : j < 30 ? 'attention' : 'ok'}"></i><span>Certificat ${id.split('_').pop()}</span><em>expire dans ${j} j</em></div>`; }).join('');
     const rattaches = hotes.filter((x) => x.cible);
     const orphelins = hotes.filter((x) => !x.cible);
-    const ligne = (x) => `<div class="li ${x.actif ? '' : 'off'}"><i class="${x.actif ? 'ok' : 'arrete'}"></i><span><a href="https://${dhEsc(x.dom)}" target="_blank" rel="noopener">${dhEsc(x.dom)}</a>${x.cible ? `<br><small>→ conteneur ${dhEsc(x.cible)}</small>` : ''}</span><button class="btn" data-act="confirm" data-do="${x.actif ? 'off' : 'on'}" data-e="${x.eid}">${x.actif ? 'Désactiver' : 'Activer'}</button></div>`;
+    const ligne = (x) => `<div class="li ${x.actif ? '' : 'off'}"><i class="${x.actif ? 'ok' : 'arrete'}"></i><span><a href="https://${dhEsc(x.dom)}" target="_blank" rel="noopener">${dhEsc(x.dom)}</a>${x.ap ? `<br><small>→ ${dhEsc(x.ap.hote)}:${dhEsc(x.ap.port)}${x.cible ? ` (conteneur ${dhEsc(x.cible)})` : ''}</small>` : (x.cible ? `<br><small>→ conteneur ${dhEsc(x.cible)}</small>` : '')}</span><button class="btn" data-act="confirm" data-do="${x.actif ? 'off' : 'on'}" data-e="${x.eid}">${x.actif ? 'Désactiver' : 'Activer'}</button></div>`;
     const resume = idOn ? `${h.states[idOn].state} actifs${idOff && h.states[idOff].state !== '0' ? ` · ${h.states[idOff].state} désactivé${h.states[idOff].state > 1 ? 's' : ''}` : ''}` : `${hotes.length}`;
     const corps = `${rattaches.map(ligne).join('')}${orphelins.length ? `<div class="sub">Sans conteneur reconnu (${orphelins.length}) : ajoute-les dans l'option <code>npm_liens</code></div>${orphelins.map(ligne).join('')}` : ''}${lignesCert ? `<div class="sub">Certificats</div>${lignesCert}` : ''}`;
-    return this._bloc('npm', 'Nginx Proxy Manager', resume, corps);
+    const noteApi = this._npmApiC && this._npmApiC.erreur ? `<div class="vide">Ports indisponibles : commandes REST npm_token / npm_get non configurées (${dhEsc(this._npmApiC.erreur.slice(0, 80))}).</div>` : '';
+    return this._bloc('npm', 'Nginx Proxy Manager', resume, noteApi + corps);
   }
 
   /* ---------- actions ---------- */

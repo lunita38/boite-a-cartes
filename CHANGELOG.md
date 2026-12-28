@@ -8,7 +8,7 @@ Nouvelle carte `dockhand-hub-card` (tableau de bord Dockhand) :
 - Encarts repliables : Ressources (CPU, mémoire, disque, images, volumes, conteneurs les plus gourmands), Mises à jour (chercher, tout mettre à jour), Planifications (prochaine exécution, dernier statut) et Stacks (les stacks vides sont masquées).
 - Détail d'un conteneur : courbes CPU et mémoire sur 24 h (historique de HA), état, version, ses adresses Nginx Proxy Manager (lien + activer/désactiver).
 - Stacks détaillées (touche pour déplier) : type, état, total CPU/mémoire, conteneurs de la stack avec leur version et leurs mesures, mises à jour en attente, démarrer / arrêter / redémarrer / redéployer.
-- Encart Nginx Proxy Manager (intégration npm_switches) : hôtes rattachés à leur conteneur par le nom du sous-domaine (correspondances manuelles avec l'option `npm_liens`), activer/désactiver, certificats.
+- Encart Nginx Proxy Manager (intégration npm_switches) : hôte:port de chaque adresse lus par l'API NPM en lecture seule (commandes REST `npm_token` et `npm_get`, facultatif) ; hôtes rattachés à leur conteneur par le nom du sous-domaine (correspondances manuelles avec l'option `npm_liens`), activer/désactiver, certificats.
 - Les entités sont retrouvées par appareil Dockhand : rien à saisir. Réglable dans le formulaire.
 
 ## 1.4.4
