@@ -182,7 +182,12 @@ class TrajetTrainCard extends HTMLElement {
       const tm = (lignes.find((l) => /^[A-ZÀ-Ý'’ ]{3,}\s+\d{2,6}$/.test(l)) || '').match(/^(.+?)\s+(\d+)$/);
       return { dep, arr, from: route ? route[1] : sum[0] || '', to: route ? route[2] : sum[1] || '', num: tm ? tm[2] : '' };
     }).filter((b) => b && b.num).sort((a, b) => a.dep - b.dep);
-    return list.find((b) => now >= b.dep.getTime() - 90 * 6e4 && now <= b.arr.getTime() + 30 * 6e4) || null;
+    // Billets du jour (départ aujourd'hui à Paris, ou voyage en cours à cheval sur minuit).
+    const jour = (d) => d.toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' });
+    const auj = jour(new Date(now));
+    const duJour = list.filter((b) => jour(b.dep) === auj || (b.dep.getTime() <= now && now <= b.arr.getTime() + 30 * 6e4));
+    this._duJour = duJour.length > 0;
+    return duJour.find((b) => now <= b.arr.getTime() + 30 * 6e4) || null;
   }
   _charger() {
     const h = this._hass, cfg = this._config;
@@ -224,6 +229,13 @@ class TrajetTrainCard extends HTMLElement {
     const cfg = this._config, h = this._hass;
     const entete = (droite, lib) => `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;background:#1b2d5b;color:#fff;padding:8px 12px;font-family:Arial,sans-serif"><span style="font-weight:800;font-size:12px;letter-spacing:.7px">🚄 ${ttEsc(cfg.titre || lib || 'MON TRAJET')}</span><span style="background:rgba(255,255,255,.2);border-radius:10px;padding:1px 9px;font-size:11px;font-weight:700">${ttEsc(droite)}</span></div>`;
     const msg = (t, d = 'en attente') => `${entete(d)}<div style="padding:14px 12px;font-family:Arial,sans-serif;font-size:13px;color:var(--secondary-text-color)">${t}</div>`;
+    if (cfg.masquer_hors_jour) {
+      const c = TT_CACHE[cfg.calendrier];
+      this._billet();
+      const cache = !cfg.numero && !(c && c.d && this._duJour);
+      this.style.display = cache ? 'none' : '';
+      if (cache) return '';
+    }
     if (!h) return msg('Chargement…');
     const tr = h.states[cfg.traqueur];
     if (!tr || tr.attributes.latitude == null) return msg('Position du téléphone indisponible.');
@@ -231,7 +243,7 @@ class TrajetTrainCard extends HTMLElement {
     const b = this._billet();
     if (!b) {
       const c = TT_CACHE[cfg.calendrier];
-      return msg(c && c.err ? 'Agenda des billets indisponible.' : c && c.d ? 'Aucun train en cours ni dans les 90 prochaines minutes.' : 'Chargement du billet…', c && c.d ? 'pas de trajet' : '…');
+      return msg(c && c.err ? 'Agenda des billets indisponible.' : c && c.d ? 'Le train du jour est terminé.' : 'Chargement du billet…', c && c.d ? 'pas de trajet' : '…');
     }
     const jour = (b.dep || new Date()).toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' });
     const e = TT_CACHE[`${b.num}|${jour}`];
@@ -314,13 +326,14 @@ class TrajetTrainCardEditor extends HTMLElement {
     if (!this._hass || !this._config) return;
     if (!this._form) {
       this._form = document.createElement('ha-form');
-      this._form.computeLabel = (s) => ({ traqueur: 'Traqueur du téléphone', calendrier: 'Agenda des billets', numero: 'Numéro de train forcé (facultatif)', depuis: 'Gare de départ (si numéro forcé)', vers: "Gare d'arrivée (si numéro forcé)", titre: 'Titre', hauteur: 'Hauteur de la carte (px)', tuiles: 'Afficher les 3 tuiles' }[s.name] || s.name);
+      this._form.computeLabel = (s) => ({ traqueur: 'Traqueur du téléphone', calendrier: 'Agenda des billets', numero: 'Numéro de train forcé (facultatif)', depuis: 'Gare de départ (si numéro forcé)', vers: "Gare d'arrivée (si numéro forcé)", titre: 'Titre', hauteur: 'Hauteur de la carte (px)', tuiles: 'Afficher les 3 tuiles', masquer_hors_jour: "Masquer la carte les jours sans billet" }[s.name] || s.name);
       this._form.schema = [
         { name: 'traqueur', required: true, selector: { entity: { domain: 'device_tracker' } } },
         { name: 'calendrier', selector: { entity: { domain: 'calendar' } } },
         { name: 'titre', selector: { text: {} } },
         { name: 'hauteur', selector: { number: { min: 160, max: 480, step: 10, mode: 'box' } } },
         { name: 'tuiles', selector: { boolean: {} } },
+        { name: 'masquer_hors_jour', selector: { boolean: {} } },
         { name: 'numero', selector: { text: {} } },
         { name: 'depuis', selector: { text: {} } },
         { name: 'vers', selector: { text: {} } },

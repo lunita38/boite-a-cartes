@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.1
+
+`trajet-train-card` : nouvelle option `masquer_hors_jour` (réglable dans le formulaire). La carte n'apparaît que les jours où l'agenda « Billets » contient un voyage (départ aujourd'hui, ou voyage en cours à cheval sur minuit) ; elle montre alors le premier train du jour pas encore terminé.
+
 ## 1.4
 
 Nouvelle carte `trajet-train-card` (« Mon trajet ») : ta position GPS sur une carte pendant un trajet en train.
