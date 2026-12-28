@@ -543,6 +543,7 @@ class DockhandHubCard extends HTMLElement {
     this._sel = null;
     this._stackSel = null;
     this._hist = this._hist || {};
+    this._nt = this._nt || {};
     this._open = this._open || {
       ressources: true, planifs: false, stacks: false, majs: true, tout_planifs: false, npm: false,
     };
@@ -676,6 +677,7 @@ class DockhandHubCard extends HTMLElement {
     ${blocs.join('')}
   </div>
 </ha-card>`;
+    this.shadowRoot.querySelectorAll('ha-markdown[data-md]').forEach((m) => { m.content = decodeURIComponent(m.dataset.md); });
     this.shadowRoot.querySelectorAll('[data-act]').forEach((el) => el.addEventListener('click', (ev) => this._clic(ev, el)));
   }
 
@@ -721,7 +723,7 @@ class DockhandHubCard extends HTMLElement {
     const tout = tous.map(({ e }) => this._trouve(e, 'button', DH_RE.updateAll)).filter((id) => id && h.states[id] && h.states[id].state !== 'unavailable')
       .map((id) => `<button class="btn" data-act="confirm" data-do="press" data-e="${id}">⬆️ Tout mettre à jour</button>`).join('');
     const lignes = liste.length
-      ? liste.map(({ k }) => `<div class="li"><span>${dhEsc(k.nom)}</span><em>${dhEsc(k.version || '')} → ${dhEsc(k.majVersion || '?')}</em><button class="btn" data-act="confirm" data-do="install" data-e="${k.idMaj}">⬆️</button></div>`).join('')
+      ? liste.map(({ k }) => `<div class="li"><span>${dhEsc(k.nom)}</span><em>${dhEsc(k.version || '')} → ${dhEsc(k.majVersion || '?')}</em><button class="btn" data-act="confirm" data-do="install" data-e="${k.idMaj}">⬆️</button></div>${this._notes(k.idMaj, 'maj_' + k.d.id)}`).join('')
       : '<div class="vide">Tout est à jour ✅</div>';
     return this._bloc('majs', 'Mises à jour', liste.length ? `${liste.length}` : '0', `${lignes}<div class="row act">${boutons}${tout}</div>`);
   }
@@ -816,7 +818,7 @@ class DockhandHubCard extends HTMLElement {
       ? `<div class="mes">${k.cpu !== undefined ? `CPU ${dhNb(k.cpu, 1)} %` : ''}${k.mem !== undefined ? ` · mémoire ${dhMo(k.mem)}${k.memPct ? ` (${dhNb(k.memPct, 1)} %)` : ''}` : ''}</div>` : '';
     return `<div class="det ${k.cat}"><div class="dh"><b>${dhEsc(k.nom)}</b><button class="x" data-act="sel" data-id="${k.d.id}">✕</button></div>
       <div class="mes">${etatTxt}${sante}${k.version ? ` · ${dhEsc(k.version)}` : ''}${k.maj ? ` → <b>${dhEsc(k.majVersion || 'nouvelle version')}</b>` : ''}</div>${mesures}
-      ${this._courbes(k)}${this._npmDe(k)}
+      ${k.maj ? this._notes(k.idMaj, 'det_' + k.d.id) : ''}${this._courbes(k)}${this._npmDe(k)}
       <div class="row act">${actions.join('')}</div></div>`;
   }
 
@@ -884,6 +886,36 @@ class DockhandHubCard extends HTMLElement {
     const mem = this._courbe(k.idMem, 'Mémoire', 'Mo', 'var(--vi)', 0);
     if (!cpu && !mem) return '<div class="vide">Courbes : active « stats par conteneur » dans l\'intégration Dockhand.</div>';
     return cpu + mem;
+  }
+
+  /* ---------- notes de version ---------- */
+  _notes(idMaj, cle) {
+    if (!idMaj) return '';
+    const st = this._hass.states[idMaj];
+    if (!st) return '';
+    const ouvert = this._open['n_' + cle];
+    const lien = st.attributes.release_url ? `<a class="btn" href="${dhEsc(st.attributes.release_url)}" target="_blank" rel="noopener">↗ Page de la version</a>` : '';
+    const bouton = `<button class="btn" data-act="notes" data-k="n_${cle}" data-e="${idMaj}">${ouvert ? '▾' : '▸'} Notes de version</button>`;
+    if (!ouvert) return `<div class="row act">${bouton}${lien}</div>`;
+    const c = this._nt[idMaj];
+    let corps;
+    if (c === undefined) {
+      this._nt[idMaj] = null;
+      this._hass.callWS({ type: 'update/release_notes', entity_id: idMaj })
+        .then((r) => { this._nt[idMaj] = r || ''; this._render(); })
+        .catch(() => { this._nt[idMaj] = ''; this._render(); });
+      corps = '<div class="vide">Chargement…</div>';
+    } else if (c === null) corps = '<div class="vide">Chargement…</div>';
+    else {
+      const txt = c || st.attributes.release_summary || '';
+      corps = txt ? `<ha-markdown class="rn" breaks data-md="${dhEsc(encodeURIComponent(this._surligne(txt)))}"></ha-markdown>` : '<div class="vide">Aucune note de version fournie pour cette image (voir la page de la version).</div>';
+    }
+    return `<div class="row act">${bouton}${lien}</div><div class="notes">${corps}</div>`;
+  }
+
+  // « breaking change » mis en évidence
+  _surligne(t) {
+    return t.split('\n').map((l) => (/breaking|incompatib|rupture/i.test(l) ? `> ⚠️ **${l.replace(/^[#>*\-\s]+/, '')}**` : l)).join('\n');
   }
 
   /* ---------- Nginx Proxy Manager ---------- */
@@ -982,6 +1014,7 @@ class DockhandHubCard extends HTMLElement {
     if (a === 'tab') { this._tab = el.dataset.id; this._sel = null; this._render(); }
     else if (a === 'sel') { this._sel = this._sel === el.dataset.id ? null : el.dataset.id; this._render(); }
     else if (a === 'stk') { this._stackSel = this._stackSel === el.dataset.id ? null : el.dataset.id; this._render(); }
+    else if (a === 'notes') { this._open[el.dataset.k] = !this._open[el.dataset.k]; this._render(); }
     else if (a === 'fold') { this._open[el.dataset.k] = !this._open[el.dataset.k]; this._render(); }
     else if (a === 'toutplanifs') { this._open.tout_planifs = !this._open.tout_planifs; this._render(); }
     else if (a === 'press') h.callService('button', 'press', { entity_id: e });
@@ -1054,6 +1087,7 @@ i.ok{background:var(--ok)}i.arrete{background:var(--er)}i.attention{background:v
 .cx{display:flex;justify-content:space-between;font-size:10px;color:var(--sb)}
 .npm{margin-top:8px;border-top:1px solid var(--gr)}.npm a,.li a{color:var(--bl);text-decoration:none}
 .stk{width:100%;text-align:left;color:var(--tx)}.stdet{margin:2px 0 6px}.sm{padding:3px 0;font-size:12px}
+.notes{margin-top:6px;max-height:260px;overflow:auto;font-size:12px;border:1px solid var(--gr);border-radius:8px;padding:6px 8px;background:var(--cf)}.rn{--mdc-typography-body1-font-size:12px}
 .upt{color:var(--bl)}small{color:var(--sb)}code{font-size:11px}
 </style>`;
   }
