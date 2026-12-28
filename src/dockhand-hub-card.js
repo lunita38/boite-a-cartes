@@ -851,9 +851,21 @@ class DockhandHubCard extends HTMLElement {
     }).join('');
     const rattaches = hotes.filter((x) => x.cible);
     const orphelins = hotes.filter((x) => !x.cible);
-    const ligne = (x) => `<div class="li ${x.actif ? '' : 'off'}"><i class="${x.actif ? 'ok' : 'arrete'}"></i><span><a href="https://${dhEsc(x.dom)}" target="_blank" rel="noopener">${dhEsc(x.dom)}</a>${x.ap ? `<br><small>→ ${dhEsc(x.ap.hote)}:${dhEsc(x.ap.port)}${x.cible ? ` (conteneur ${dhEsc(x.cible)})` : ''}</small>` : (x.cible ? `<br><small>→ conteneur ${dhEsc(x.cible)}</small>` : '')}${!x.cible || x.manuel || this._lienEdit === x.dom ? `<br>${this._selLien(x)}` : `<button class="lk" data-act="lienedit" data-dom="${dhEsc(x.dom)}" title="Changer le lien">✏️</button>`}</span><button class="btn" data-act="confirm" data-do="${x.actif ? 'off' : 'on'}" data-e="${x.eid}">${x.actif ? 'Désactiver' : 'Activer'}</button></div>`;
+    const carte = (x) => {
+      const adr = x.ap ? `${dhEsc(x.ap.hote)}:${dhEsc(x.ap.port)}` : '';
+      const lien = x.cible && !x.manuel && this._lienEdit !== x.dom
+        ? `<button class="chip go" data-act="gocont" data-env="${dhEsc(x.env)}" data-nom="${dhEsc(x.cible)}">🐳 ${dhEsc(x.cible)} <small>· ${dhEsc(((this._npmNoms || []).find((c) => c.env === x.env) || {}).envNom || '')}</small> ›</button><button class="lk" data-act="lienedit" data-dom="${dhEsc(x.dom)}">✏️</button>`
+        : this._selLien(x);
+      return `<div class="hc ${!x.actif ? 'off' : x.cible ? '' : 'w'}"><div class="hn"><a href="https://${dhEsc(x.dom)}" target="_blank" rel="noopener">${dhEsc(x.label)}</a><small>.${dhEsc(x.dom.split('.').slice(1).join('.'))}</small></div>
+        ${adr ? `<div class="ha">→ ${adr}</div>` : ''}<div class="hl">${lien}</div>
+        <button class="sw ${x.actif ? '' : 'off'}" data-act="confirm" data-do="${x.actif ? 'off' : 'on'}" data-e="${x.eid}" aria-label="${x.actif ? 'Désactiver' : 'Activer'}"></button></div>`;
+    };
     const resume = idOn ? `${h.states[idOn].state} actifs${idOff && h.states[idOff].state !== '0' ? ` · ${h.states[idOff].state} désactivé${h.states[idOff].state > 1 ? 's' : ''}` : ''}` : `${hotes.length}`;
-    const corps = `${rattaches.map(ligne).join('')}${orphelins.length ? `<div class="sub">Sans conteneur reconnu (${orphelins.length}) : choisis le conteneur dans la liste</div>${orphelins.map(ligne).join('')}` : ''}${tuilesCert ? `<div class="sub">🔒 Certificat${certs.length > 1 ? 's' : ''}</div>${tuilesCert}` : ''}`;
+    const nbOff = hotes.filter((x) => !x.actif).length;
+    const corps = `<div class="sum"><div class="g1"><b>${hotes.length - nbOff}</b>actifs</div><div class="g2"><b>${nbOff}</b>désactivés</div><div class="g3"><b>${orphelins.length}</b>à lier</div></div>
+      <div class="hg">${rattaches.map(carte).join('')}</div>
+      ${orphelins.length ? `<div class="sub">🔗 À lier à un conteneur (${orphelins.length})</div><div class="hg">${orphelins.map(carte).join('')}</div>` : ''}
+      ${tuilesCert ? `<div class="sub">🔒 Certificat${certs.length > 1 ? 's' : ''}</div>${tuilesCert}` : ''}`;
     const noteApi = this._npmApiC && this._npmApiC.erreur ? `<div class="vide">Ports indisponibles : commandes REST npm_token / npm_get non configurées (${dhEsc(this._npmApiC.erreur.slice(0, 80))}).</div>` : '';
     return this._bloc('npm', 'Nginx Proxy Manager', resume, noteApi + corps);
   }
@@ -868,6 +880,15 @@ class DockhandHubCard extends HTMLElement {
     else if (a === 'stk') { this._stackSel = this._stackSel === el.dataset.id ? null : el.dataset.id; this._render(); }
     else if (a === 'notes') { this._open[el.dataset.k] = !this._open[el.dataset.k]; this._render(); }
     else if (a === 'fold') { this._open[el.dataset.k] = !this._open[el.dataset.k]; this._render(); }
+    else if (a === 'gocont') {
+      const env = this._index().envs.find((x) => x.id === el.dataset.env);
+      const k = env && this._conteneurs(env).find((c) => c.court === el.dataset.nom);
+      if (k) {
+        this._tab = env.id; this._tagSel = null; this._sel = k.d.id; this._render();
+        const cible = this.shadowRoot.querySelector('.det');
+        if (cible && cible.scrollIntoView) cible.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }
     else if (a === 'tag') { this._tagSel = this._tagSel === el.dataset.t ? null : el.dataset.t; this._sel = null; this._render(); }
     else if (a === 'lienedit') { this._lienEdit = el.dataset.dom; this._render(); }
     else if (a === 'toutplanifs') { this._open.tout_planifs = !this._open.tout_planifs; this._render(); }
@@ -968,6 +989,16 @@ i.ok{background:var(--ok)}i.arrete{background:var(--er)}i.attention{background:v
 .cinfo b{display:block;font-size:15px}.cinfo span{display:block;font-size:12px;opacity:.92}
 .cbar{height:7px;border-radius:4px;background:rgba(255,255,255,.28);margin:10px 0 8px;overflow:hidden;position:relative}.cbar u{display:block;height:100%;background:#fff;border-radius:4px}
 .cdn{display:flex;flex-wrap:wrap;gap:6px;position:relative}.dn{font-size:11px;padding:2px 9px;border-radius:10px;background:rgba(255,255,255,.22)}
+.sum{display:flex;gap:8px;margin-bottom:10px}.sum div{position:relative;flex:1;border-radius:14px;color:#fff;padding:8px 6px;text-align:center;font-size:12px;box-shadow:0 2px 6px rgba(0,0,0,.28)}.sum b{display:block;font-size:22px}
+.sum .g1{background:linear-gradient(135deg,#43a047,#1b5e20)}.sum .g2{background:linear-gradient(135deg,#78909c,#455a64)}.sum .g3{background:linear-gradient(135deg,#ffa000,#e65100)}
+.hg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.hc{position:relative;border-radius:12px;border:1px solid var(--gr);border-left:5px solid var(--ok);padding:8px 9px;background:var(--cf);min-width:0}.hc.off{border-left-color:var(--gr);opacity:.65}.hc.w{border-left-color:var(--wa)}
+.hn{padding-right:44px}.hn a{display:block;font-size:14px;font-weight:700;color:var(--bl);text-decoration:none;overflow-wrap:anywhere}.hn small{color:var(--sb);font-size:10px}
+.ha{font-size:11px;color:var(--sb);margin:3px 0 6px;overflow-wrap:anywhere}.hl{display:flex;align-items:center;gap:4px;flex-wrap:wrap}.hl .sl{margin-top:0;font-size:11px}
+.chip.go{cursor:pointer;color:var(--bl);font-weight:700}.chip small{font-weight:400}
+.chip{font-size:11px;padding:2px 9px;border-radius:10px;background:color-mix(in srgb,var(--bl) 14%,var(--cf));border:1px solid color-mix(in srgb,var(--bl) 40%,var(--gr))}
+.sw{position:absolute;top:8px;right:8px;width:38px;height:22px;border-radius:12px;background:var(--ok)}.sw:after{content:"";position:absolute;right:3px;top:3px;width:16px;height:16px;border-radius:50%;background:#fff}.sw.off{background:var(--gr)}.sw.off:after{right:auto;left:3px}
+.sw.warn{width:auto;height:auto;padding:3px 8px;font-size:11px;color:#fff;background:var(--er);border-radius:12px}.sw.warn:after{display:none}
 .sl{margin-top:4px;width:100%;max-width:100%;font:inherit;font-size:12px;color:var(--tx);background:var(--cf);border:1px solid var(--gr);border-radius:8px;padding:3px 6px}.lk{font-size:11px;opacity:.7;margin-left:4px}
 .fd{display:block;width:100%;text-align:left;margin-top:10px;font-size:12px;font-weight:600;color:var(--sb)}
 .reg{margin-top:6px}.rg{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;padding:4px 0}.rg input,.rg select{width:110px;font:inherit;font-size:12px;color:var(--tx);background:var(--cf);border:1px solid var(--gr);border-radius:8px;padding:3px 6px}
