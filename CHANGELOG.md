@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.2
+
+`trajet-train-card` : avec `masquer_hors_jour`, la carte reste aussi affichée le jour d'arrivée d'un voyage de nuit (départ la veille), après l'arrivée du train, comme l'événement de l'agenda.
+
 ## 1.4.1
 
 `trajet-train-card` : nouvelle option `masquer_hors_jour` (réglable dans le formulaire). La carte n'apparaît que les jours où l'agenda « Billets » contient un voyage (départ aujourd'hui, ou voyage en cours à cheval sur minuit) ; elle montre alors le premier train du jour pas encore terminé.
