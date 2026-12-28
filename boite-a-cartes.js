@@ -1,5 +1,5 @@
-/* boite-a-cartes 1.4.2 — fichier généré par scripts/build.sh, ne pas modifier à la main */
-window.BOITE_A_CARTES_VERSION = "1.4.2";
+/* boite-a-cartes 1.4.3 — fichier généré par scripts/build.sh, ne pas modifier à la main */
+window.BOITE_A_CARTES_VERSION = "1.4.3";
 
 /* ===== audiobookshelf-card.js ===== */
 (() => {
@@ -3453,10 +3453,15 @@ class TrajetTrainCard extends HTMLElement {
     const jour = (b.dep || new Date()).toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' });
     const cle = `${b.num}|${jour}`;
     const e = (TT_CACHE[cle] = TT_CACHE[cle] || { t: 0, d: null, p: null });
+    const appel = (voies) => this._hass.callWS({ type: 'call_service', domain: 'composteur', service: 'suivi_train', service_data: Object.assign({ numero: b.num, jour, depuis: b.from, vers: b.to }, voies ? { voies } : {}), return_response: true });
     if (!e.p && Date.now() - e.t > 180000) {
-      e.p = this._hass.callWS({ type: 'call_service', domain: 'composteur', service: 'suivi_train', service_data: { numero: b.num, jour, depuis: b.from, vers: b.to }, return_response: true })
-        .then((r) => { e.d = (r && r.response) || null; e.err = false; e.t = Date.now(); e.p = null; this._rendre(); })
-        .catch((x) => { e.err = (x && x.message) || true; e.t = Date.now() - 120000; e.p = null; this._rendre(); });
+      // Premier appel : réponse rapide en lignes droites, affichée tout de suite ; puis voies réelles (Composteur les télécharge).
+      const rapide = !e.d;
+      e.p = appel(rapide ? 'droite' : null)
+        .then((r) => { e.d = (r && r.response) || e.d; e.err = false; e.t = Date.now(); this._rendre(); return true; })
+        .catch((x) => { e.err = (x && x.message) || true; e.t = Date.now() - 120000; this._rendre(); return false; })
+        .then((ok) => (ok && rapide ? appel(null).then((r) => { if (r && r.response) e.d = r.response; }).catch(() => {}) : null))
+        .then(() => { e.p = null; this._rendre(); });
     }
   }
 

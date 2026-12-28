@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.3
+
+`trajet-train-card` : affichage immédiat. La carte demande d'abord le train avec des lignes droites (réponse rapide), puis remplace par le tracé des vraies voies dès que Composteur les a chargées. Plus de blocage sur « Recherche du train… » pendant le téléchargement des voies.
+
 ## 1.4.2
 
 `trajet-train-card` : avec `masquer_hors_jour`, la carte reste aussi affichée le jour d'arrivée d'un voyage de nuit (départ la veille), après l'arrivée du train, comme l'événement de l'agenda.
