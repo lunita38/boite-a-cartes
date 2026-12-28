@@ -575,6 +575,7 @@ class DockhandHubCard extends HTMLElement {
     this._hist = this._hist || {};
     this._nt = this._nt || {};
     this._al = this._al || {};
+    this._nv = this._nv || {};
     this._open = this._open || {
       ressources: true, planifs: false, stacks: false, majs: true, tout_planifs: false, npm: false,
     };
@@ -756,7 +757,7 @@ class DockhandHubCard extends HTMLElement {
     const tout = tous.map(({ e }) => this._trouve(e, 'button', DH_RE.updateAll)).filter((id) => id && h.states[id] && h.states[id].state !== 'unavailable')
       .map((id) => `<button class="btn" data-act="confirm" data-do="press" data-e="${id}">⬆️ Tout mettre à jour</button>`).join('');
     const lignes = liste.length
-      ? liste.map(({ k }) => `<div class="li"><span>${dhEsc(k.nom)}</span><em>${dhEsc(k.version || '')} → ${dhEsc(k.majVersion || '?')}</em><button class="btn" data-act="confirm" data-do="install" data-e="${k.idMaj}">⬆️</button></div>${this._bandeaux(k.idMaj)}${this._notes(k.idMaj, 'maj_' + k.d.id, k.image)}`).join('')
+      ? liste.map(({ k }) => `<div class="li"><span>${dhEsc(k.nom)}</span><em>${dhEsc(k.version || '')} → ${dhEsc((this._nv[k.idMaj] || k.majVersion) || '?')}</em><button class="btn" data-act="confirm" data-do="install" data-e="${k.idMaj}">⬆️</button></div>${this._bandeaux(k.idMaj)}${this._notes(k.idMaj, 'maj_' + k.d.id, k.image)}`).join('')
       : '<div class="vide">Tout est à jour ✅</div>';
     return this._bloc('majs', 'Mises à jour', liste.length ? `${liste.length}` : '0', `${lignes}<div class="row act">${boutons}${tout}</div>`);
   }
@@ -850,7 +851,7 @@ class DockhandHubCard extends HTMLElement {
     const mesures = (k.cpu !== undefined || k.mem !== undefined)
       ? `<div class="mes">${k.cpu !== undefined ? `CPU ${dhNb(k.cpu, 1)} %` : ''}${k.mem !== undefined ? ` · mémoire ${dhMo(k.mem)}${k.memPct ? ` (${dhNb(k.memPct, 1)} %)` : ''}` : ''}</div>` : '';
     return `<div class="det ${k.cat}"><div class="dh"><b>${dhEsc(k.nom)}</b><button class="x" data-act="sel" data-id="${k.d.id}">✕</button></div>
-      <div class="mes">${etatTxt}${sante}${k.version ? ` · ${dhEsc(k.version)}` : ''}${k.maj ? ` → <b>${dhEsc(k.majVersion || 'nouvelle version')}</b>` : ''}</div>${mesures}
+      <div class="mes">${etatTxt}${sante}${k.version ? ` · ${dhEsc(k.version)}` : ''}${k.maj ? ` → <b>${dhEsc((this._nv[k.idMaj] || k.majVersion) || 'nouvelle version')}</b>` : ''}</div>${mesures}
       ${k.maj ? this._bandeaux(k.idMaj) + this._notes(k.idMaj, 'det_' + k.d.id, k.image) : ''}${this._courbes(k)}${this._npmDe(k)}
       <div class="row act">${actions.join('')}</div></div>`;
   }
@@ -1000,6 +1001,7 @@ class DockhandHubCard extends HTMLElement {
         const norm = (v) => String(v || '').replace(/^v/, '');
         const inst = norm(st && st.attributes.installed_version);
         const i = l.findIndex((x) => norm(x.tag_name) === inst);
+        if (i > 0 && !/^v?\d+(\.\d+)+/.test(String(st && st.attributes.latest_version))) this._nv[idMaj] = l[0].tag_name; // la dernière « release » = version annoncée quand Dockhand ne donne qu'une empreinte
         const liste = (i > 0 ? l.slice(0, i) : i === 0 ? l.slice(0, 1) : l.slice(0, 3)).slice(0, 5);
         const gh = liste.map((x) => `## ${x.name || x.tag_name}\n${(x.body || '').trim() || '_Pas de notes._'}`).join('\n\n');
         if (gh) { txt = gh; source = `\n\n_Source : GitHub ${depot} (via MAJ Watch)_`; }
