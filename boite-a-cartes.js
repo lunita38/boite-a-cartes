@@ -3332,6 +3332,29 @@ function ttTempsPrevu(kn, d) {
   return kn[kn.length - 1].t;
 }
 
+/* Passage réel à chaque gare, d'après l'historique GPS : instant du point le plus proche de la gare (interpolé entre deux positions). */
+function ttPassages(hist, arrets) {
+  const pts = (hist || []).map((x) => {
+    const a = x.a || x.attributes || {};
+    const t = x.lu != null ? x.lu * 1000 : new Date(x.last_updated || x.last_changed).getTime();
+    return a.latitude != null && !isNaN(t) ? { lat: +a.latitude, lon: +a.longitude, t } : null;
+  }).filter(Boolean).sort((p, q) => p.t - q.t);
+  return arrets.map((g) => {
+    let best = null;
+    const k = Math.cos(ttRad(g.lat));
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i], b = pts[i + 1] || pts[i];
+      const ax = (a.lon - g.lon) * k, ay = a.lat - g.lat, bx = (b.lon - g.lon) * k, by = b.lat - g.lat;
+      const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+      const u = l2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l2)) : 0;
+      const q = { lon: g.lon + ax / k + (dx / k) * u, lat: g.lat + ay + dy * u };
+      const off = ttKm(g, q);
+      if (!best || off < best.off) best = { off, t: a.t + (b.t - a.t) * u };
+    }
+    return best && best.off <= 3 ? best.t : null;
+  });
+}
+
 /* Fond de carte : tuiles OSM posées en pixels, tracé et repères dans un SVG de même repère. */
 function ttCarte({ W, H, points, sombre, trace, partie, prevue, gares, moi, fantome, focus, prochain }) {
   const px = (p, z) => {
@@ -3437,15 +3460,16 @@ class TrajetTrainCard extends HTMLElement {
   }
   _charger() {
     const h = this._hass, cfg = this._config;
-    if (!h || !cfg || cfg.numero) { this._chargerTrain(); return; }
+    if (!h || !cfg || cfg.numero) { this._chargerTrain(); this._chargerHisto(); return; }
     const c = (TT_CACHE[cfg.calendrier] = TT_CACHE[cfg.calendrier] || { t: 0, d: null, p: null });
     if (!c.p && Date.now() - c.t > 600000) {
       const s = new Date(Date.now() - 864e5), e = new Date(Date.now() + 2 * 864e5);
       c.p = h.callApi('GET', `calendars/${cfg.calendrier}?start=${encodeURIComponent(s.toISOString())}&end=${encodeURIComponent(e.toISOString())}`)
-        .then((d) => { c.d = d; c.t = Date.now(); c.p = null; this._rendre(); this._chargerTrain(); })
+        .then((d) => { c.d = d; c.t = Date.now(); c.p = null; this._rendre(); this._chargerTrain(); this._chargerHisto(); })
         .catch(() => { c.t = Date.now() - 540000; c.p = null; c.err = true; this._rendre(); });
     }
     this._chargerTrain();
+    this._chargerHisto();
   }
   _chargerTrain() {
     const b = this._billet();
@@ -3463,6 +3487,19 @@ class TrajetTrainCard extends HTMLElement {
         .then((ok) => (ok && rapide ? appel(null).then((r) => { if (r && r.response) e.d = r.response; }).catch(() => {}) : null))
         .then(() => { e.p = null; this._rendre(); });
     }
+  }
+
+  _chargerHisto() {
+    const b = this._billet();
+    if (!b || this._config.frise === false) return;
+    const jour = (b.dep || new Date()).toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' });
+    const cle = `h|${b.num}|${jour}`;
+    const e = (TT_CACHE[cle] = TT_CACHE[cle] || { t: 0, d: null, p: null });
+    const debut = b.dep ? b.dep.getTime() - 20 * 6e4 : Date.now() - 14 * 36e5;
+    if (Date.now() < debut || e.p || Date.now() - e.t < 120000) return;
+    e.p = this._hass.callWS({ type: 'history/history_during_period', start_time: new Date(debut).toISOString(), end_time: new Date().toISOString(), entity_ids: [this._config.traqueur], include_start_time_state: true, significant_changes_only: false, minimal_response: false, no_attributes: false })
+      .then((r) => { e.d = (r && r[this._config.traqueur]) || []; e.t = Date.now(); e.p = null; this._rendre(); })
+      .catch(() => { e.t = Date.now() - 60000; e.p = null; });
   }
 
   _rendre() {
@@ -3507,6 +3544,7 @@ class TrajetTrainCard extends HTMLElement {
       pa: a.arrivee_prevue ? new Date(a.arrivee_prevue).getTime() : null,
       pd: a.depart_prevu ? new Date(a.depart_prevu).getTime() : null,
       ra: a.arrivee ? new Date(a.arrivee).getTime() : null,
+      rd: a.depart ? new Date(a.depart).getTime() : null,
     }));
     // Uniquement la partie du billet (gare de montée → gare de descente), si on les retrouve dans les arrêts.
     const nz = (x) => String(x || '').trim().toLowerCase();
@@ -3570,6 +3608,26 @@ class TrajetTrainCard extends HTMLElement {
     const vieux = age > 600000 || +tr.attributes.gps_accuracy > 500;
     const finEst = fin + retard * 6e4;
     const tuile = (a, b2, c2) => `<div style="flex:1;min-width:0;border-radius:10px;background:color-mix(in srgb,var(--primary-text-color) 7%,transparent);padding:8px 4px;text-align:center"><div style="font-size:10px;color:var(--secondary-text-color)">${a}</div><div style="font-size:15px;font-weight:800;margin:2px 0;overflow-wrap:anywhere">${b2}</div><div style="font-size:10px;color:var(--secondary-text-color)">${c2}</div></div>`;
+    // Frise « prévu / réel » gare par gare : passage GPS du téléphone, sinon heure réelle ou estimée annoncée par la SNCF.
+    let frise = '';
+    if (cfg.frise !== false) {
+      const eh = TT_CACHE[`h|${b.num}|${jour}`];
+      const gps = eh && eh.d ? ttPassages(eh.d, arrets) : arrets.map(() => null);
+      const rows = arrets.map((g, i) => {
+        const prevu = i === 0 ? (g.pd != null ? g.pd : g.pa) : (g.pa != null ? g.pa : g.pd);
+        const sncf = i === 0 ? (g.rd != null ? g.rd : g.ra) : (g.ra != null ? g.ra : g.rd);
+        const reel = gps[i] != null ? gps[i] : sncf;
+        const passe = gps[i] != null || (reel != null && reel <= now);
+        const dm = prevu != null && reel != null ? Math.round((reel - prevu) / 6e4) : null;
+        const cd = dm == null ? 'var(--secondary-text-color)' : dm >= 10 ? '#d32f2f' : dm >= 1 ? '#e65100' : '#2e7d32';
+        const pill = dm == null ? '' : `<span style="margin-left:5px;border-radius:8px;padding:0 6px;font-size:10px;font-weight:800;color:${cd};background:color-mix(in srgb,${cd} 15%,transparent);white-space:nowrap">${dm === 0 ? 'à l\'heure' : (dm > 0 ? '+' : '−') + Math.abs(dm) + ' min'}</span>`;
+        const proch = i === suiv;
+        const dot = passe ? '#1e6fd9' : proch ? '#1e6fd9' : 'var(--divider-color)';
+        const src = gps[i] != null ? 'GPS' : sncf != null ? (passe ? 'SNCF' : 'estimé') : '';
+        return `<div style="display:flex;align-items:center;gap:8px;padding:4px 0;position:relative"><span style="flex:0 0 12px;height:12px;border-radius:50%;box-sizing:border-box;border:2px solid ${dot};background:${passe ? dot : 'var(--card-background-color)'};z-index:1;margin-left:1px"></span><span style="flex:1;min-width:0;font-size:12px;font-weight:${proch ? 800 : 600};overflow-wrap:anywhere;${passe || proch ? '' : 'opacity:.7'}">${ttEsc(g.nom)}</span><span style="flex:0 0 42px;text-align:right;font-size:12px;color:var(--secondary-text-color)">${prevu != null ? ttHeure(prevu) : '—'}</span><span style="flex:0 0 118px;text-align:right;font-size:12px;font-weight:700;${passe ? '' : 'opacity:.65;font-style:italic'}">${reel != null ? ttHeure(reel) : '—'}${pill}${src ? `<div style="font-size:9px;font-weight:400;color:var(--secondary-text-color)">${src}</div>` : ''}</span></div>`;
+      }).join('');
+      frise = `<div style="padding:12px 12px 0"><div style="font-weight:800;font-size:12px;margin-bottom:4px">Prévu et réel, gare par gare</div><div style="display:flex;gap:8px;font-size:10px;color:var(--secondary-text-color);padding-left:21px"><span style="flex:1">Gare</span><span style="flex:0 0 42px;text-align:right">Prévu</span><span style="flex:0 0 118px;text-align:right">Réel</span></div><div style="position:relative"><span style="position:absolute;left:6px;top:12px;bottom:12px;width:2px;background:var(--divider-color)"></span>${rows}</div></div>`;
+    }
     const tuiles = cfg.tuiles === false ? '' : `<div style="display:flex;gap:8px;padding:10px 12px 0">${tuile('Prochaine gare', ns ? ttEsc(ns.nom) : '—', ns && nsT ? `${ttHeure(nsT)} · ${nsT > now ? 'dans ' + ttMin(nsT - now) : 'maintenant'}` : '')}${tuile('Vitesse', vit == null ? '—' : vit + ' km/h', 'GPS ' + ageTxt)}${tuile('Reste', Math.round(reste) + ' km', now < finEst ? '≈ ' + ttMin(finEst - now) : '')}</div>`;
     const carte = ttCarte({ W, H, points: [...trace, moi], sombre, trace: tr0, partie: horsTrajet ? null : ttPartie(tr0, d), gares: arrets, moi, fantome: fant, focus: this._focus, prochain: suiv });
     const f = 'font-family:Arial,sans-serif;color:var(--primary-text-color)';
@@ -3577,7 +3635,7 @@ class TrajetTrainCard extends HTMLElement {
 <div style="display:flex;justify-content:space-between;gap:8px;padding:10px 12px 0"><div style="min-width:0"><b style="font-size:13px">${ttEsc(arrets[0].nom)}</b><div style="font-size:11px;color:var(--secondary-text-color)">${arrets[0].pd != null ? 'départ ' + ttHeure(arrets[0].pd) : ''}</div></div><div style="text-align:right;min-width:0"><b style="font-size:13px">${ttEsc(arrets[arrets.length - 1].nom)}</b><div style="font-size:11px;color:var(--secondary-text-color)">${arrets[arrets.length - 1].pa != null ? 'arrivée ' + ttHeure(arrets[arrets.length - 1].pa) + (retard >= 1 ? ` (+${retard} min)` : '') : ''}</div></div></div>
 <div style="padding:8px 12px 0"><span style="display:inline-block;border-radius:10px;padding:3px 10px;font-weight:800;font-size:12px;color:${coul};background:color-mix(in srgb,${coul} 15%,transparent)">${etat}</span></div>
 <div style="position:relative;margin:10px 12px 0;border-radius:10px;overflow:hidden;border:1px solid var(--divider-color)">${carte}<button data-focus style="position:absolute;left:6px;top:6px;border:0;border-radius:10px;padding:5px 10px;font-size:12px;font-weight:700;background:var(--card-background-color);color:var(--primary-text-color);box-shadow:0 1px 3px rgba(0,0,0,.35);cursor:pointer">${this._focus ? '🗺️ Tout le trajet' : '🎯 Suivre le train'}</button></div>
-${tuiles}
+${tuiles}${frise}
 <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px 10px;font-size:10px;color:var(--secondary-text-color)"><span>${vieux ? '⚠️ Position ancienne ou imprécise · ' : '📍 '}précision ${Math.round(+tr.attributes.gps_accuracy || 0)} m</span><button data-rafraichir style="border:0;background:none;color:var(--secondary-text-color);font-size:11px;cursor:pointer">↻ Actualiser</button></div></div>`;
   }
 }
@@ -3589,13 +3647,14 @@ class TrajetTrainCardEditor extends HTMLElement {
     if (!this._hass || !this._config) return;
     if (!this._form) {
       this._form = document.createElement('ha-form');
-      this._form.computeLabel = (s) => ({ traqueur: 'Traqueur du téléphone', calendrier: 'Agenda des billets', numero: 'Numéro de train forcé (facultatif)', depuis: 'Gare de départ (si numéro forcé)', vers: "Gare d'arrivée (si numéro forcé)", titre: 'Titre', hauteur: 'Hauteur de la carte (px)', tuiles: 'Afficher les 3 tuiles', masquer_hors_jour: "Masquer la carte les jours sans billet" }[s.name] || s.name);
+      this._form.computeLabel = (s) => ({ traqueur: 'Traqueur du téléphone', calendrier: 'Agenda des billets', numero: 'Numéro de train forcé (facultatif)', depuis: 'Gare de départ (si numéro forcé)', vers: "Gare d'arrivée (si numéro forcé)", titre: 'Titre', hauteur: 'Hauteur de la carte (px)', tuiles: 'Afficher les 3 tuiles', frise: 'Afficher la frise prévu / réel', masquer_hors_jour: "Masquer la carte les jours sans billet" }[s.name] || s.name);
       this._form.schema = [
         { name: 'traqueur', required: true, selector: { entity: { domain: 'device_tracker' } } },
         { name: 'calendrier', selector: { entity: { domain: 'calendar' } } },
         { name: 'titre', selector: { text: {} } },
         { name: 'hauteur', selector: { number: { min: 160, max: 480, step: 10, mode: 'box' } } },
         { name: 'tuiles', selector: { boolean: {} } },
+        { name: 'frise', selector: { boolean: {} } },
         { name: 'masquer_hors_jour', selector: { boolean: {} } },
         { name: 'numero', selector: { text: {} } },
         { name: 'depuis', selector: { text: {} } },
@@ -3609,7 +3668,7 @@ class TrajetTrainCardEditor extends HTMLElement {
       this.appendChild(this._form);
     }
     this._form.hass = this._hass;
-    this._form.data = { calendrier: 'calendar.billets', hauteur: 240, tuiles: true, ...this._config };
+    this._form.data = { calendrier: 'calendar.billets', hauteur: 240, tuiles: true, frise: true, ...this._config };
   }
 }
 

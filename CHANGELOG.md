@@ -4,6 +4,8 @@
 
 `trajet-train-card` : affichage immédiat. La carte demande d'abord le train avec des lignes droites (réponse rapide), puis remplace par le tracé des vraies voies dès que Composteur les a chargées. Plus de blocage sur « Recherche du train… » pendant le téléchargement des voies.
 
+Nouvelle frise « Prévu et réel, gare par gare » (option `frise`, activée par défaut) : pour chaque gare du billet, l'heure prévue, l'heure réelle et l'écart en minutes. L'heure réelle est celle où ton téléphone est passé le plus près de la gare (historique GPS, repérée « GPS ») ; à défaut, l'heure réelle annoncée par la SNCF, ou estimée pour les gares à venir.
+
 Corrections vues sur un vrai téléphone :
 
 - La carte occupe toute la largeur (elle laissait une bande vide à droite).
