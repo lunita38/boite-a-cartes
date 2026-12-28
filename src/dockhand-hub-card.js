@@ -52,6 +52,26 @@ function dhTexte(r) {
   }
   return Object.keys(r).map((k) => dhTexte(r[k])).filter((t) => t).join('\n');
 }
+// Alertes d'une mise à jour : mêmes règles que MAJ Watch (sécurité, urgent, rupture, prérequis)
+const DH_SEC = /(CVE-\d{4}-\d+|GHSA-[\w-]+|security (fix|update|release|patch|advisory)|vulnerabilit|exploit|\bRCE\b|\bXSS\b|\bCSRF\b|\bSSRF\b|privilege escalation|auth(entication)? bypass|path traversal|zero-?day)/i;
+const DH_HOT = /(hot ?fix|emergency|urgent|critical (fix|bug|issue|regression)|out-of-band|show-?stopper|data (loss|corruption)|crash(es|ed)? (on|at|during) (start|boot|load))/i;
+const DH_BRK = /breaking[ -]?changes?|\bbreaking\b|rupture de compatibilit|incompatibilit/i;
+function dhAnalyse(txt, hass) {
+  const r = { sec: false, hot: false, brk: false, prqKo: [], prqUnk: [] };
+  String(txt || '').split('\n').forEach((l) => {
+    if (DH_SEC.test(l)) r.sec = true;
+    if (DH_HOT.test(l)) r.hot = true;
+    if ((window.__majBrkRx || DH_BRK).test(l)) r.brk = true;
+  });
+  try { // prérequis : fonctions de MAJ Watch si elle est chargée
+    if (window.__majReqs && window.__majPrq) {
+      const q = window.__majPrq(window.__majReqs(txt), hass) || [];
+      r.prqKo = q.filter((x) => x.st === 'ko').map((x) => x.short);
+      r.prqUnk = q.filter((x) => x.st === 'unk').map((x) => x.short);
+    }
+  } catch (e) { /* sans les prérequis */ }
+  return r;
+}
 function dhEsc(s) {
   return String(s === undefined || s === null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 }
@@ -80,6 +100,7 @@ class DockhandHubCard extends HTMLElement {
     this._stackSel = null;
     this._hist = this._hist || {};
     this._nt = this._nt || {};
+    this._al = this._al || {};
     this._open = this._open || {
       ressources: true, planifs: false, stacks: false, majs: true, tout_planifs: false, npm: false,
     };
@@ -182,7 +203,9 @@ class DockhandHubCard extends HTMLElement {
     const enMarche = tous.reduce((n, x) => n + x.cs.filter((k) => k.cat === 'ok' || k.cat === 'attention').length, 0);
     const pb = tous.reduce((n, x) => n + x.cs.filter((k) => k.cat === 'arrete' || k.cat === 'attention').length, 0);
     const nbMaj = tous.reduce((n, x) => n + x.cs.filter((k) => k.maj).length, 0);
-    const sousTitre = pb ? `${pb} à surveiller · ${nbMaj} mise${nbMaj > 1 ? 's' : ''} à jour` : `Tout va bien · ${nbMaj} mise${nbMaj > 1 ? 's' : ''} à jour`;
+    tous.forEach(({ cs }) => cs.forEach((k) => { if (k.maj && k.idMaj && this._nt[k.idMaj] === undefined) { this._nt[k.idMaj] = null; this._chargeNotes(k.idMaj, k.image); } }));
+    const nbAl = tous.reduce((n, x) => n + x.cs.filter((k) => { const a = this._al[k.idMaj]; return k.maj && a && (a.sec || a.hot || a.brk || a.prqKo.length); }).length, 0);
+    const sousTitre = pb ? `${pb} à surveiller · ${nbMaj} mise${nbMaj > 1 ? 's' : ''} à jour${nbAl ? ` · ⚠️ ${nbAl} alerte${nbAl > 1 ? 's' : ''}` : ''}` : `Tout va bien · ${nbMaj} mise${nbMaj > 1 ? 's' : ''} à jour${nbAl ? ` · ⚠️ ${nbAl} alerte${nbAl > 1 ? 's' : ''}` : ''}`;
 
     const onglets = tous.map(({ e, cs }) => {
       const ok = cs.filter((k) => k.cat === 'ok' || k.cat === 'attention').length;
@@ -190,7 +213,7 @@ class DockhandHubCard extends HTMLElement {
       return `<button class="tab ${e.id === env.id ? 'on' : ''}" data-act="tab" data-id="${e.id}">${dhEsc(e.nom)} <small>${ok}/${cs.length}</small>${mal ? '<i class="pt"></i>' : ''}</button>`;
     }).join('');
 
-    const pastilles = mien.map((k) => `<button class="dot ${k.cat} ${this._sel === k.d.id ? 'sel' : ''}" data-act="sel" data-id="${k.d.id}">${dhEsc(k.nom.slice(0, 2).toUpperCase())}${k.maj ? '<b class="up">↑</b>' : ''}</button>`).join('');
+    const pastilles = mien.map((k) => `<button class="dot ${k.cat} ${this._sel === k.d.id ? 'sel' : ''}" data-act="sel" data-id="${k.d.id}">${dhEsc(k.nom.slice(0, 2).toUpperCase())}${k.maj ? `<b class="up">↑</b>` : ''}${this._pAl(k)}</button>`).join('');
     const detail = this._detail(mien.find((k) => k.d.id === this._sel));
 
     const blocs = [];
@@ -259,7 +282,7 @@ class DockhandHubCard extends HTMLElement {
     const tout = tous.map(({ e }) => this._trouve(e, 'button', DH_RE.updateAll)).filter((id) => id && h.states[id] && h.states[id].state !== 'unavailable')
       .map((id) => `<button class="btn" data-act="confirm" data-do="press" data-e="${id}">⬆️ Tout mettre à jour</button>`).join('');
     const lignes = liste.length
-      ? liste.map(({ k }) => `<div class="li"><span>${dhEsc(k.nom)}</span><em>${dhEsc(k.version || '')} → ${dhEsc(k.majVersion || '?')}</em><button class="btn" data-act="confirm" data-do="install" data-e="${k.idMaj}">⬆️</button></div>${this._notes(k.idMaj, 'maj_' + k.d.id, k.image)}`).join('')
+      ? liste.map(({ k }) => `<div class="li"><span>${dhEsc(k.nom)}</span><em>${dhEsc(k.version || '')} → ${dhEsc(k.majVersion || '?')}</em><button class="btn" data-act="confirm" data-do="install" data-e="${k.idMaj}">⬆️</button></div>${this._bandeaux(k.idMaj)}${this._notes(k.idMaj, 'maj_' + k.d.id, k.image)}`).join('')
       : '<div class="vide">Tout est à jour ✅</div>';
     return this._bloc('majs', 'Mises à jour', liste.length ? `${liste.length}` : '0', `${lignes}<div class="row act">${boutons}${tout}</div>`);
   }
@@ -354,7 +377,7 @@ class DockhandHubCard extends HTMLElement {
       ? `<div class="mes">${k.cpu !== undefined ? `CPU ${dhNb(k.cpu, 1)} %` : ''}${k.mem !== undefined ? ` · mémoire ${dhMo(k.mem)}${k.memPct ? ` (${dhNb(k.memPct, 1)} %)` : ''}` : ''}</div>` : '';
     return `<div class="det ${k.cat}"><div class="dh"><b>${dhEsc(k.nom)}</b><button class="x" data-act="sel" data-id="${k.d.id}">✕</button></div>
       <div class="mes">${etatTxt}${sante}${k.version ? ` · ${dhEsc(k.version)}` : ''}${k.maj ? ` → <b>${dhEsc(k.majVersion || 'nouvelle version')}</b>` : ''}</div>${mesures}
-      ${k.maj ? this._notes(k.idMaj, 'det_' + k.d.id, k.image) : ''}${this._courbes(k)}${this._npmDe(k)}
+      ${k.maj ? this._bandeaux(k.idMaj) + this._notes(k.idMaj, 'det_' + k.d.id, k.image) : ''}${this._courbes(k)}${this._npmDe(k)}
       <div class="row act">${actions.join('')}</div></div>`;
   }
 
@@ -424,6 +447,30 @@ class DockhandHubCard extends HTMLElement {
     return cpu + mem;
   }
 
+  /* ---------- alertes (règles de MAJ Watch) ---------- */
+  _lignesAl(idMaj) {
+    const a = this._al[idMaj];
+    if (!a) return [];
+    const l = [];
+    if (a.prqKo.length) l.push(['er', `Prérequis non remplis : ${a.prqKo.slice(0, 3).join(' · ')}`]);
+    if (a.sec) l.push(['er', 'Correctif de sécurité']);
+    if (a.hot) l.push(['wa', 'Correctif critique ou urgent']);
+    if (a.brk) l.push(['er', 'Rupture de compatibilité annoncée']);
+    if (a.prqUnk.length && !a.prqKo.length) l.push(['am', `Prérequis à vérifier : ${a.prqUnk.slice(0, 3).join(' · ')}`]);
+    return l;
+  }
+
+  _pAl(k) {
+    if (!k.maj) return '';
+    const l = this._lignesAl(k.idMaj).filter((x) => x[0] !== 'am');
+    return l.length ? `<b class="alp ${l.some((x) => x[0] === 'er') ? 'er' : 'wa'}">!</b>` : '';
+  }
+
+  _bandeaux(idMaj) {
+    const l = this._lignesAl(idMaj);
+    return l.map((x) => `<div class="ban ${x[0]}">${x[0] === 'er' ? '⛔' : '⚠️'} ${dhEsc(x[1])}</div>`).join('');
+  }
+
   /* ---------- notes de version ---------- */
   _notes(idMaj, cle, image) {
     if (!idMaj) return '';
@@ -485,6 +532,7 @@ class DockhandHubCard extends HTMLElement {
       } catch (e) { /* on garde le texte de l'entité */ }
     }
     this._nt[idMaj] = txt ? txt + source : '';
+    this._al[idMaj] = dhAnalyse(txt, h);
     this._render();
   }
 
@@ -685,6 +733,8 @@ i.ok{background:var(--ok)}i.arrete{background:var(--er)}i.attention{background:v
 .cx{display:flex;justify-content:space-between;font-size:10px;color:var(--sb)}
 .npm{margin-top:8px;border-top:1px solid var(--gr)}.npm a,.li a{color:var(--bl);text-decoration:none}
 .stk{width:100%;text-align:left;color:var(--tx)}.stdet{margin:2px 0 6px}.sm{padding:3px 0;font-size:12px}
+.alp{position:absolute;top:-5px;left:-4px;color:#fff;border-radius:50%;width:15px;height:15px;font-size:10px;line-height:15px}.alp.er{background:var(--er)}.alp.wa{background:var(--wa)}
+.ban{font-size:12px;border-radius:8px;padding:4px 8px;margin-top:6px;border:1px solid var(--gr)}.ban.er{background:color-mix(in srgb,var(--er) 14%,var(--cf));border-color:color-mix(in srgb,var(--er) 40%,var(--gr))}.ban.wa,.ban.am{background:color-mix(in srgb,var(--wa) 14%,var(--cf));border-color:color-mix(in srgb,var(--wa) 40%,var(--gr))}
 .notes{margin-top:6px;max-height:260px;overflow:auto;font-size:12px;border:1px solid var(--gr);border-radius:8px;padding:6px 8px;background:var(--cf)}.rn{--mdc-typography-body1-font-size:12px}
 .upt{color:var(--bl)}small{color:var(--sb)}code{font-size:11px}
 </style>`;
