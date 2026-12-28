@@ -6,8 +6,8 @@
  * par appareil (registre des appareils), pas par nom : aucun entity_id à saisir.
  */
 const DH_RE = {
-  etat: /(_etat|_state|_status)$/,
-  sante: /(_sante|_health)$/,
+  etat: /((_etat|_state|_status)$|^[a-z_]+\.(etat|state|status)_)/,
+  sante: /((_sante|_health)$|^[a-z_]+\.(sante|health)_)/,
   cpu: /(cpu)/,
   memUsed: /(memoire_utilisee|memory_used)/,
   memTotal: /(memoire_totale|memory_total)/,
@@ -141,6 +141,13 @@ class DockhandHubCard extends HTMLElement {
 
   _trouve(dev, domaine, re, filtre) {
     const s = this._hass.states;
+    const E = this._hass.entities || {};
+    // d'abord la clé de traduction du registre (indépendante de la langue et du nom de l'entité)
+    const cle = { etat: 'state', sante: 'health' }[Object.keys(DH_RE).find((k) => DH_RE[k] === re)];
+    if (cle) {
+      const t = dev.ents.find((id) => id.startsWith(`${domaine}.`) && E[id] && E[id].translation_key === cle && s[id]);
+      if (t) return t;
+    }
     return dev.ents.find((id) => id.startsWith(`${domaine}.`) && re.test(id) && (!filtre || filtre(s[id])) && s[id]);
   }
 
@@ -412,33 +419,53 @@ class DockhandHubCard extends HTMLElement {
     const pts = this._histo(eid);
     const fin = Date.now();
     const debut = fin - 86400000;
-    const W = 300; const H = 64;
-    let corps = '';
-    let infos = '';
-    if (pts === null) corps = '<text x="150" y="36" text-anchor="middle" class="cm">Chargement…</text>';
-    else if (!pts.length) corps = '<text x="150" y="36" text-anchor="middle" class="cm">Pas de données</text>';
-    else {
-      const max = Math.max(...pts.map((q) => q[1]), 0.0001) * 1.15;
-      const X = (t) => ((t - debut) / 86400000) * W;
-      const Y = (v) => H - (v / max) * (H - 4) - 2;
-      // courbe en escalier : une valeur tient jusqu'à la suivante
-      let d = '';
-      pts.forEach((q, i) => {
-        const x = Math.max(0, X(q[0]));
-        d += i === 0 ? `M${x.toFixed(1)},${Y(q[1]).toFixed(1)}` : `L${x.toFixed(1)},${Y(pts[i - 1][1]).toFixed(1)}L${x.toFixed(1)},${Y(q[1]).toFixed(1)}`;
-      });
-      const xl = X(pts[pts.length - 1][0]);
-      d += `L${W},${Y(pts[pts.length - 1][1]).toFixed(1)}`;
-      const x0 = Math.max(0, X(pts[0][0]));
-      corps = `<path d="${d}L${W},${H}L${x0.toFixed(1)},${H}Z" fill="${couleur}" opacity=".18"/><path d="${d}" fill="none" stroke="${couleur}" stroke-width="1.6" vector-effect="non-scaling-stroke"/>`;
-      const vals = pts.map((q) => q[1]);
-      const moy = vals.reduce((a, b) => a + b, 0) / vals.length;
-      infos = `max ${dhNb(Math.max(...vals), dec)} ${unite} · moy. ${dhNb(moy, dec)} ${unite}`;
-      void xl;
+    const W = 288; const H = 80; const N = 96; // un point tous les 15 min
+    if (pts === null || !pts.length) {
+      return `<div class="crb"><div class="ct"><b>${titre}</b><span>${pts === null ? 'Chargement…' : 'Pas de données'}</span></div><div class="pl vd"></div></div>`;
     }
-    return `<div class="crb"><div class="ct"><b>${titre}</b><span>${infos}</span></div>
-      <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" class="gr"><line x1="0" y1="${H - 1}" x2="${W}" y2="${H - 1}" class="ax"/><line x1="${W / 2}" y1="0" x2="${W / 2}" y2="${H}" class="ax"/>${corps}</svg>
-      <div class="cx"><span>il y a 24 h</span><span>12 h</span><span>maintenant</span></div></div>`;
+    // valeur au pas : dernière valeur connue (l'historique ne garde que les changements)
+    const ser = [];
+    let j = 0;
+    for (let i = 0; i < N; i += 1) {
+      const t = debut + ((i + 1) / N) * 86400000;
+      while (j + 1 < pts.length && pts[j + 1][0] <= t) j += 1;
+      if (pts[j][0] <= t) ser.push([i, pts[j][1]]);
+    }
+    if (!ser.length) ser.push([N - 1, pts[pts.length - 1][1]]);
+    const vals = pts.map((q) => q[1]);
+    const vmax = Math.max(...vals);
+    const vmin = Math.min(...vals);
+    const moy = vals.reduce((a, b) => a + b, 0) / vals.length;
+    const brut = Math.max(vmax * 1.15, unite === '%' ? 5 : 1);
+    const pas = Math.pow(10, Math.floor(Math.log10(brut)));
+    const top = Math.ceil(brut / pas * 2) / 2 * pas; // échelle « ronde »
+    const X = (i) => (i / (N - 1)) * W;
+    const Y = (v) => H - 3 - (v / top) * (H - 8);
+    const P = ser.map((q) => [X(q[0]), Y(q[1])]);
+    // courbe lissée (Catmull-Rom → Bézier), bornée pour ne pas passer sous 0
+    let d = `M${P[0][0].toFixed(1)},${P[0][1].toFixed(1)}`;
+    for (let i = 0; i < P.length - 1; i += 1) {
+      const p0 = P[i - 1] || P[i]; const p1 = P[i]; const p2 = P[i + 1]; const p3 = P[i + 2] || p2;
+      const c1y = Math.min(H - 3, Math.max(0, p1[1] + (p2[1] - p0[1]) / 6));
+      const c2y = Math.min(H - 3, Math.max(0, p2[1] - (p3[1] - p1[1]) / 6));
+      d += `C${(p1[0] + (p2[0] - p0[0]) / 6).toFixed(1)},${c1y.toFixed(1)} ${(p2[0] - (p3[0] - p1[0]) / 6).toFixed(1)},${c2y.toFixed(1)} ${p2[0].toFixed(1)},${p2[1].toFixed(1)}`;
+    }
+    const g = `g${(eid.length * 7 + titre.length) % 97}`;
+    const dernier = ser[ser.length - 1];
+    const cx = (X(dernier[0]) / W) * 100;
+    const cy = (Y(dernier[1]) / H) * 100;
+    const cour = pts[pts.length - 1][1];
+    const hz = [0.25, 0.5, 0.75].map((f) => `<line x1="0" x2="${W}" y1="${(H - 3 - f * (H - 8)).toFixed(1)}" y2="${(H - 3 - f * (H - 8)).toFixed(1)}" class="hz"/>`).join('');
+    const vl = [0.25, 0.5, 0.75].map((f) => `<line y1="0" y2="${H}" x1="${f * W}" x2="${f * W}" class="hz v"/>`).join('');
+    return `<div class="crb"><div class="ct"><b>${titre}</b><em style="color:${couleur}">${dhNb(cour, dec)} <small>${unite}</small></em></div>
+      <div class="pl"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" class="gr">
+        <defs><linearGradient id="${g}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${couleur}" stop-opacity=".38"/><stop offset="1" stop-color="${couleur}" stop-opacity="0"/></linearGradient></defs>
+        ${hz}${vl}<path d="${d}L${P[P.length - 1][0].toFixed(1)},${H}L${P[0][0].toFixed(1)},${H}Z" fill="url(#${g})"/>
+        <path d="${d}" fill="none" stroke="${couleur}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>
+        <span class="yl" style="top:0">${dhNb(top, dec)}</span><span class="yl" style="top:50%">${dhNb(top / 2, dec)}</span>
+        <i class="dot" style="left:${cx.toFixed(1)}%;top:${cy.toFixed(1)}%;background:${couleur}"></i></div>
+      <div class="cx"><span>-24 h</span><span>-18 h</span><span>-12 h</span><span>-6 h</span><span>maintenant</span></div>
+      <div class="cs"><span>min <b>${dhNb(vmin, dec)}</b></span><span>moy. <b>${dhNb(moy, dec)}</b></span><span>max <b>${dhNb(vmax, dec)}</b> ${unite}</span></div></div>`;
   }
 
   _courbes(k) {
