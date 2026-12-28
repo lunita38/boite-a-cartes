@@ -720,6 +720,13 @@ class DockhandHubCard extends HTMLElement {
 </ha-card>`;
     this.shadowRoot.querySelectorAll('ha-markdown[data-md]').forEach((m) => { m.content = decodeURIComponent(m.dataset.md); });
     this.shadowRoot.querySelectorAll('[data-act]').forEach((el) => el.addEventListener('click', (ev) => this._clic(ev, el)));
+    this.shadowRoot.querySelectorAll('select[data-lien]').forEach((sel) => sel.addEventListener('change', () => {
+      this._liensU = Object.assign({}, this._liensU || {});
+      if (!sel.value) delete this._liensU[sel.dataset.lien];
+      else { const [env, ...nom] = sel.value.split('|'); this._liensU[sel.dataset.lien] = { env, nom: nom.join('|') }; }
+      this._lienEdit = null;
+      this._sauveLiens();
+    }));
   }
 
   _bloc(cle, titre, resume, contenu) {
@@ -1104,8 +1111,25 @@ class DockhandHubCard extends HTMLElement {
     return m;
   }
 
+  // liens manuels choisis dans la carte : enregistrés dans les données de l'utilisateur HA (suivent l'utilisateur sur tous ses appareils)
+  _chargeLiens() {
+    if (this._liensU !== undefined || this._liensEnCours) return;
+    this._liensEnCours = true;
+    this._hass.callWS({ type: 'frontend/get_user_data', key: 'dockhand_hub_npm_liens' })
+      .then((r) => { this._liensU = (r && r.value) || {}; })
+      .catch(() => { this._liensU = {}; })
+      .then(() => { this._liensEnCours = false; this._npmCache = null; this._render(); });
+  }
+
+  _sauveLiens() {
+    this._npmCache = null;
+    this._hass.callWS({ type: 'frontend/set_user_data', key: 'dockhand_hub_npm_liens', value: this._liensU }).catch(() => {});
+    this._render();
+  }
+
   _npmHotes() {
     const h = this._hass;
+    this._chargeLiens();
     const api = this._npmApi();
     if (this._npmCache && this._npmNb === Object.keys(h.entities || {}).length) return this._npmCache;
     const liens = this._config.npm_liens || {};
@@ -1134,14 +1158,17 @@ class DockhandHubCard extends HTMLElement {
       let cible = null;
       let env = null;
       const forc = liens[label] || liens[dom];
-      for (const id of portee) {
+      const man = (this._liensU || {})[dom]; // { env, nom } choisi dans la carte : prioritaire, quel que soit l'environnement
+      if (man && noms[man.env] && noms[man.env].includes(man.nom)) { cible = man.nom; env = man.env; }
+      for (const id of (cible ? [] : portee)) {
         const l = noms[id];
         const t = (forc && l.find((n) => n === forc)) || (ap && l.find((n) => n === ap.hote)) || l.find((n) => n === label) || (alias && l.find((n) => n === alias));
         if (t) { cible = t; env = id; break; }
       }
-      res.push({ eid: e.entity_id, dom, label, cible, env, actif: st.state === 'on', ap });
+      res.push({ eid: e.entity_id, dom, label, cible, env, actif: st.state === 'on', ap, manuel: !!(man && cible === man.nom && env === man.env) });
     }
     res.sort((a, b) => a.dom.localeCompare(b.dom));
+    this._npmNoms = envs.flatMap((e) => noms[e.id].sort().map((n) => ({ env: e.id, nom: n, envNom: e.nom })));
     this._npmCache = res; this._npmNb = Object.keys(h.entities || {}).length;
     return res;
   }
@@ -1150,6 +1177,12 @@ class DockhandHubCard extends HTMLElement {
     const hs = this._npmHotes().filter((x) => x.cible === k.court && x.env === k.env);
     if (!hs.length) return '';
     return `<div class="npm">${hs.map((x) => `<div class="li"><i class="${this._hass.states[x.eid].state === 'on' ? 'ok' : 'arrete'}"></i><a href="https://${dhEsc(x.dom)}" target="_blank" rel="noopener">🌐 ${dhEsc(x.dom)}</a>${x.ap ? `<small> → ${dhEsc(x.ap.hote)}:${dhEsc(x.ap.port)}</small>` : ''}<button class="btn" data-act="confirm" data-do="${this._hass.states[x.eid].state === 'on' ? 'off' : 'on'}" data-e="${x.eid}">${this._hass.states[x.eid].state === 'on' ? 'Désactiver' : 'Activer'}</button></div>`).join('')}</div>`;
+  }
+
+  _selLien(x) {
+    const cur = x.manuel ? `${x.env}|${x.cible}` : '';
+    const opts = (this._npmNoms || []).map((c) => `<option value="${dhEsc(`${c.env}|${c.nom}`)}" ${`${c.env}|${c.nom}` === cur ? 'selected' : ''}>${dhEsc(c.nom)} · ${dhEsc(c.envNom)}</option>`).join('');
+    return `<select class="sl" data-lien="${dhEsc(x.dom)}"><option value="">${x.cible && !x.manuel ? 'Automatique' : 'Lier à un conteneur…'}</option>${opts}</select>`;
   }
 
   _blocNpm() {
@@ -1165,9 +1198,9 @@ class DockhandHubCard extends HTMLElement {
     const lignesCert = certs.map((id) => { const j = jours(id); return `<div class="li"><i class="${j < 15 ? 'arrete' : j < 30 ? 'attention' : 'ok'}"></i><span>Certificat ${id.split('_').pop()}</span><em>expire dans ${j} j</em></div>`; }).join('');
     const rattaches = hotes.filter((x) => x.cible);
     const orphelins = hotes.filter((x) => !x.cible);
-    const ligne = (x) => `<div class="li ${x.actif ? '' : 'off'}"><i class="${x.actif ? 'ok' : 'arrete'}"></i><span><a href="https://${dhEsc(x.dom)}" target="_blank" rel="noopener">${dhEsc(x.dom)}</a>${x.ap ? `<br><small>→ ${dhEsc(x.ap.hote)}:${dhEsc(x.ap.port)}${x.cible ? ` (conteneur ${dhEsc(x.cible)})` : ''}</small>` : (x.cible ? `<br><small>→ conteneur ${dhEsc(x.cible)}</small>` : '')}</span><button class="btn" data-act="confirm" data-do="${x.actif ? 'off' : 'on'}" data-e="${x.eid}">${x.actif ? 'Désactiver' : 'Activer'}</button></div>`;
+    const ligne = (x) => `<div class="li ${x.actif ? '' : 'off'}"><i class="${x.actif ? 'ok' : 'arrete'}"></i><span><a href="https://${dhEsc(x.dom)}" target="_blank" rel="noopener">${dhEsc(x.dom)}</a>${x.ap ? `<br><small>→ ${dhEsc(x.ap.hote)}:${dhEsc(x.ap.port)}${x.cible ? ` (conteneur ${dhEsc(x.cible)})` : ''}</small>` : (x.cible ? `<br><small>→ conteneur ${dhEsc(x.cible)}</small>` : '')}${!x.cible || x.manuel || this._lienEdit === x.dom ? `<br>${this._selLien(x)}` : `<button class="lk" data-act="lienedit" data-dom="${dhEsc(x.dom)}" title="Changer le lien">✏️</button>`}</span><button class="btn" data-act="confirm" data-do="${x.actif ? 'off' : 'on'}" data-e="${x.eid}">${x.actif ? 'Désactiver' : 'Activer'}</button></div>`;
     const resume = idOn ? `${h.states[idOn].state} actifs${idOff && h.states[idOff].state !== '0' ? ` · ${h.states[idOff].state} désactivé${h.states[idOff].state > 1 ? 's' : ''}` : ''}` : `${hotes.length}`;
-    const corps = `${rattaches.map(ligne).join('')}${orphelins.length ? `<div class="sub">Sans conteneur reconnu (${orphelins.length}) : ajoute-les dans l'option <code>npm_liens</code></div>${orphelins.map(ligne).join('')}` : ''}${lignesCert ? `<div class="sub">Certificats</div>${lignesCert}` : ''}`;
+    const corps = `${rattaches.map(ligne).join('')}${orphelins.length ? `<div class="sub">Sans conteneur reconnu (${orphelins.length}) : choisis le conteneur dans la liste</div>${orphelins.map(ligne).join('')}` : ''}${lignesCert ? `<div class="sub">Certificats</div>${lignesCert}` : ''}`;
     const noteApi = this._npmApiC && this._npmApiC.erreur ? `<div class="vide">Ports indisponibles : commandes REST npm_token / npm_get non configurées (${dhEsc(this._npmApiC.erreur.slice(0, 80))}).</div>` : '';
     return this._bloc('npm', 'Nginx Proxy Manager', resume, noteApi + corps);
   }
@@ -1182,6 +1215,7 @@ class DockhandHubCard extends HTMLElement {
     else if (a === 'stk') { this._stackSel = this._stackSel === el.dataset.id ? null : el.dataset.id; this._render(); }
     else if (a === 'notes') { this._open[el.dataset.k] = !this._open[el.dataset.k]; this._render(); }
     else if (a === 'fold') { this._open[el.dataset.k] = !this._open[el.dataset.k]; this._render(); }
+    else if (a === 'lienedit') { this._lienEdit = el.dataset.dom; this._render(); }
     else if (a === 'toutplanifs') { this._open.tout_planifs = !this._open.tout_planifs; this._render(); }
     else if (a === 'press') h.callService('button', 'press', { entity_id: e });
     else if (a === 'more') {
@@ -1254,6 +1288,7 @@ i.ok{background:var(--ok)}i.arrete{background:var(--er)}i.attention{background:v
 .gr{width:100%;height:84px;display:block}.gr .hz{stroke:var(--gr);stroke-width:1;stroke-dasharray:2 4;vector-effect:non-scaling-stroke}.gr .hz.v{opacity:.6}
 .yl{position:absolute;right:0;font-size:9px;line-height:1;color:var(--sb);background:color-mix(in srgb,var(--cf) 70%,var(--gr));padding:0 2px;border-radius:3px}
 .ptf{position:absolute;width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:50%;border:2px solid var(--cf);box-sizing:content-box;transform:scale(.9)}
+.sl{margin-top:3px;max-width:100%;font:inherit;font-size:12px;color:var(--tx);background:var(--cf);border:1px solid var(--gr);border-radius:8px;padding:3px 6px}.lk{font-size:11px;opacity:.7;margin-left:4px}
 .cs{display:flex;justify-content:space-between;font-size:11px;color:var(--sb);margin-top:4px}.cs b{color:var(--tx);font-weight:600}
 .cx{display:flex;justify-content:space-between;font-size:10px;color:var(--sb)}
 .npm{margin-top:8px;border-top:1px solid var(--gr)}.npm a,.li a{color:var(--bl);text-decoration:none}
