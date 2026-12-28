@@ -145,7 +145,7 @@ class DockhandHubCard extends HTMLElement {
       else if (sante === 'unhealthy') cat = 'attention';
       return {
         d, nom: dhCourt(d.nom.split(' – ').pop()), etat, sante, maj, cat, idMaj, idSw, idRe,
-        cpu: st(idCpu), mem: st(idMem), memPct: st(idMemPct), idCpu, idMem, idMemPct, via: d.via, version: d.version, court: dhCourt(d.nom.split(' – ').pop()),
+        cpu: st(idCpu), mem: st(idMem), memPct: st(idMemPct), idCpu, idMem, idMemPct, via: d.via, image: idEtat && h.states[idEtat] ? h.states[idEtat].attributes.image || '' : '', version: d.version, court: dhCourt(d.nom.split(' – ').pop()),
         majVersion: idMaj ? h.states[idMaj].attributes.latest_version : null,
       };
     }).sort((a, b) => a.nom.localeCompare(b.nom));
@@ -249,7 +249,7 @@ class DockhandHubCard extends HTMLElement {
     const tout = tous.map(({ e }) => this._trouve(e, 'button', DH_RE.updateAll)).filter((id) => id && h.states[id] && h.states[id].state !== 'unavailable')
       .map((id) => `<button class="btn" data-act="confirm" data-do="press" data-e="${id}">⬆️ Tout mettre à jour</button>`).join('');
     const lignes = liste.length
-      ? liste.map(({ k }) => `<div class="li"><span>${dhEsc(k.nom)}</span><em>${dhEsc(k.version || '')} → ${dhEsc(k.majVersion || '?')}</em><button class="btn" data-act="confirm" data-do="install" data-e="${k.idMaj}">⬆️</button></div>${this._notes(k.idMaj, 'maj_' + k.d.id)}`).join('')
+      ? liste.map(({ k }) => `<div class="li"><span>${dhEsc(k.nom)}</span><em>${dhEsc(k.version || '')} → ${dhEsc(k.majVersion || '?')}</em><button class="btn" data-act="confirm" data-do="install" data-e="${k.idMaj}">⬆️</button></div>${this._notes(k.idMaj, 'maj_' + k.d.id, k.image)}`).join('')
       : '<div class="vide">Tout est à jour ✅</div>';
     return this._bloc('majs', 'Mises à jour', liste.length ? `${liste.length}` : '0', `${lignes}<div class="row act">${boutons}${tout}</div>`);
   }
@@ -344,7 +344,7 @@ class DockhandHubCard extends HTMLElement {
       ? `<div class="mes">${k.cpu !== undefined ? `CPU ${dhNb(k.cpu, 1)} %` : ''}${k.mem !== undefined ? ` · mémoire ${dhMo(k.mem)}${k.memPct ? ` (${dhNb(k.memPct, 1)} %)` : ''}` : ''}</div>` : '';
     return `<div class="det ${k.cat}"><div class="dh"><b>${dhEsc(k.nom)}</b><button class="x" data-act="sel" data-id="${k.d.id}">✕</button></div>
       <div class="mes">${etatTxt}${sante}${k.version ? ` · ${dhEsc(k.version)}` : ''}${k.maj ? ` → <b>${dhEsc(k.majVersion || 'nouvelle version')}</b>` : ''}</div>${mesures}
-      ${k.maj ? this._notes(k.idMaj, 'det_' + k.d.id) : ''}${this._courbes(k)}${this._npmDe(k)}
+      ${k.maj ? this._notes(k.idMaj, 'det_' + k.d.id, k.image) : ''}${this._courbes(k)}${this._npmDe(k)}
       <div class="row act">${actions.join('')}</div></div>`;
   }
 
@@ -415,21 +415,21 @@ class DockhandHubCard extends HTMLElement {
   }
 
   /* ---------- notes de version ---------- */
-  _notes(idMaj, cle) {
+  _notes(idMaj, cle, image) {
     if (!idMaj) return '';
     const st = this._hass.states[idMaj];
     if (!st) return '';
     const ouvert = this._open['n_' + cle];
-    const lien = st.attributes.release_url ? `<a class="btn" href="${dhEsc(st.attributes.release_url)}" target="_blank" rel="noopener">↗ Page de la version</a>` : '';
+    const dep = this._depot(image);
+    const url = st.attributes.release_url || (dep ? `https://github.com/${dep}/releases` : '');
+    const lien = url ? `<a class="btn" href="${dhEsc(url)}" target="_blank" rel="noopener">↗ Page de la version</a>` : '';
     const bouton = `<button class="btn" data-act="notes" data-k="n_${cle}" data-e="${idMaj}">${ouvert ? '▾' : '▸'} Notes de version</button>`;
     if (!ouvert) return `<div class="row act">${bouton}${lien}</div>`;
     const c = this._nt[idMaj];
     let corps;
     if (c === undefined) {
       this._nt[idMaj] = null;
-      this._hass.callWS({ type: 'update/release_notes', entity_id: idMaj })
-        .then((r) => { this._nt[idMaj] = r || ''; this._render(); })
-        .catch(() => { this._nt[idMaj] = ''; this._render(); });
+      this._chargeNotes(idMaj, image);
       corps = '<div class="vide">Chargement…</div>';
     } else if (c === null) corps = '<div class="vide">Chargement…</div>';
     else {
@@ -437,6 +437,45 @@ class DockhandHubCard extends HTMLElement {
       corps = txt ? `<ha-markdown class="rn" breaks data-md="${dhEsc(encodeURIComponent(this._surligne(txt)))}"></ha-markdown>` : '<div class="vide">Aucune note de version fournie pour cette image (voir la page de la version).</div>';
     }
     return `<div class="row act">${bouton}${lien}</div><div class="notes">${corps}</div>`;
+  }
+
+  /* Dépôt GitHub probable d'une image (même règle que MAJ Watch) */
+  _depot(img) {
+    const p = String(img || '').replace(/@.*$/, '').replace(/:[^/:]*$/, '').split('/').filter((x) => x);
+    if (!p.length) return '';
+    const reg = p.length > 1 && /[.:]/.test(p[0]) ? p.shift() : 'docker.io';
+    const ls = p[0] === 'linuxserver' && p.length === 2;
+    if (reg === 'ghcr.io' && p.length > 1) return `${p[0]}/${ls ? 'docker-' : ''}${p[1]}`;
+    if (reg === 'lscr.io' && ls) return `linuxserver/docker-${p[1]}`;
+    if (reg === 'docker.io' && p.length === 2) return `${p[0]}/${ls ? 'docker-' : ''}${p[1]}`;
+    return '';
+  }
+
+  // Notes : 1) celles de l'entité de mise à jour, 2) à défaut les « releases » GitHub lues par MAJ Watch
+  async _chargeNotes(idMaj, image) {
+    const h = this._hass;
+    const st = h.states[idMaj];
+    let txt = '';
+    try { txt = (await h.callWS({ type: 'update/release_notes', entity_id: idMaj })) || ''; } catch (e) { txt = ''; }
+    if (!txt) txt = (st && st.attributes.release_summary) || '';
+    let source = '';
+    if (!txt) {
+      const depot = this._depot(image);
+      if (depot) {
+        try {
+          const r = await h.callWS({ type: 'maj_watch/github', path: `repos/${depot}/releases?per_page=30`, prio: 1 });
+          const l = JSON.parse((r && r.text) || '[]').filter((x) => !x.draft && !x.prerelease);
+          const norm = (v) => String(v || '').replace(/^v/, '');
+          const inst = norm(st && st.attributes.installed_version);
+          const i = l.findIndex((x) => norm(x.tag_name) === inst);
+          const liste = (i > 0 ? l.slice(0, i) : l.slice(0, 3)).slice(0, 5);
+          txt = liste.map((x) => `## ${x.name || x.tag_name}\n${(x.body || '').trim() || '_Pas de notes._'}`).join('\n\n');
+          if (txt) source = `\n\n_Source : GitHub ${depot} (via MAJ Watch)_`;
+        } catch (e) { txt = ''; }
+      }
+    }
+    this._nt[idMaj] = txt ? txt + source : '';
+    this._render();
   }
 
   // « breaking change » mis en évidence
