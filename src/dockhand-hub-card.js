@@ -184,7 +184,9 @@ class DockhandHubCard extends HTMLElement {
       const idCpu = this._trouve(d, 'sensor', /utilisation_cpu|cpu_usage/);
       const mems = d.ents.filter((id) => id.startsWith('sensor.') && /utilisation_memoire|memory_usage/.test(id) && h.states[id]);
       const idMemPct = mems.find((id) => h.states[id].attributes.unit_of_measurement === '%');
-      const idMem = mems.find((id) => h.states[id].attributes.unit_of_measurement !== '%');
+      // certaines sources (socket Docker local) renvoient 0 partout : on n'affiche alors pas la mémoire
+      const idMem0 = mems.find((id) => h.states[id].attributes.unit_of_measurement !== '%');
+      const idMem = idMem0 && parseFloat(h.states[idMem0].state) > 0 ? idMem0 : undefined;
       const st = (i) => (i && h.states[i]) ? h.states[i].state : undefined;
       const etat = st(idEtat);
       const sante = st(idSante);
@@ -250,7 +252,8 @@ class DockhandHubCard extends HTMLElement {
     <div class="tabs">${onglets}</div>
     <div class="sec"><div class="st">Conteneurs <span>touche = détail</span></div>
       <div class="dots">${pastilles}</div>
-      <div class="leg"><i class="ok"></i>marche <i class="arrete"></i>arrêté <i class="cree"></i>créé <i class="attention"></i>à voir <b class="up2">↑</b>MAJ · 🔄 latest 📌 version fixée 🧪 dev/edge 🚧 préversion</div>
+      <div class="leg"><i class="ok"></i>marche <i class="arrete"></i>arrêté <i class="cree"></i>créé <i class="attention"></i>à voir <b class="up2">↑</b>MAJ</div>
+      <div class="leg">🔄 latest · 📌 version fixée · 🧪 dev/edge · 🚧 préversion</div>
       ${detail}
     </div>
     ${blocs.join('')}
@@ -277,7 +280,8 @@ class DockhandHubCard extends HTMLElement {
     const g = (re, dom = 'sensor') => this._trouve(env, dom, re);
     const st = (id) => (id ? h.states[id] : null);
     const cpu = st(g(DH_RE.cpu));
-    const mu = st(g(DH_RE.memUsed));
+    const mu0 = st(g(DH_RE.memUsed));
+    const mu = mu0 && parseFloat(mu0.state) > 0 ? mu0 : null;
     const mt = st(g(DH_RE.memTotal));
     const di = st(g(DH_RE.disque));
     const im = st(g(DH_RE.images));
@@ -800,13 +804,13 @@ button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;paddin
 .st{display:flex;justify-content:space-between;align-items:center;width:100%;font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;color:var(--sb);text-align:left}
 .st span:last-child{font-weight:400;text-transform:none;letter-spacing:0;font-size:12px}.st em{font-style:normal;margin-right:8px}
 .body{margin-top:8px}
-.dots{display:flex;flex-wrap:wrap;gap:5px;margin:8px 0}
-.dot{position:relative;width:34px;height:30px;border-radius:8px;font-size:11px;font-weight:700;color:#fff}
+.dots{display:flex;flex-wrap:wrap;gap:12px 11px;margin:10px 0 12px}
+.dot{position:relative;width:38px;height:34px;border-radius:8px;font-size:11px;font-weight:700;color:#fff}
 .dot.ok{background:var(--ok)}.dot.arrete{background:var(--er)}.dot.attention{background:var(--wa)}
 .dot.cree,.dot.indispo{background:repeating-linear-gradient(45deg,var(--gr) 0 4px,transparent 4px 8px);color:var(--tx);border:1px solid var(--gr)}
 .dot.sel{outline:2px solid var(--bl);outline-offset:1px}
-.tg{position:absolute;bottom:-5px;right:-4px;width:16px;height:16px;border-radius:50%;background:var(--cf);border:1px solid var(--gr);font-size:10px;line-height:14px;text-align:center}
-.up{position:absolute;top:-5px;right:-4px;background:var(--bl);color:#fff;border-radius:50%;width:15px;height:15px;font-size:10px;line-height:15px}
+.tg{position:absolute;bottom:-4px;right:-3px;width:14px;height:14px;border-radius:50%;background:var(--cf);border:1px solid var(--gr);font-size:8px;line-height:12px;text-align:center}
+.up{position:absolute;top:-4px;right:-3px;background:var(--bl);color:#fff;border-radius:50%;width:14px;height:14px;font-size:9px;line-height:14px}
 .leg{font-size:11px;color:var(--sb)}.leg i{display:inline-block;width:9px;height:9px;border-radius:3px;margin:0 3px 0 8px;vertical-align:middle}.leg i:first-child{margin-left:0}
 i.ok{background:var(--ok)}i.arrete{background:var(--er)}i.attention{background:var(--wa)}i.cree,i.indispo{background:repeating-linear-gradient(45deg,var(--gr) 0 3px,transparent 3px 6px);border:1px solid var(--gr)}
 .up2{color:var(--bl);margin:0 3px 0 8px}
@@ -838,7 +842,7 @@ i.ok{background:var(--ok)}i.arrete{background:var(--er)}i.attention{background:v
 .cx{display:flex;justify-content:space-between;font-size:10px;color:var(--sb)}
 .npm{margin-top:8px;border-top:1px solid var(--gr)}.npm a,.li a{color:var(--bl);text-decoration:none}
 .stk{width:100%;text-align:left;color:var(--tx)}.stdet{margin:2px 0 6px}.sm{padding:3px 0;font-size:12px}
-.alp{position:absolute;top:-5px;left:-4px;color:#fff;border-radius:50%;width:15px;height:15px;font-size:10px;line-height:15px}.alp.er{background:var(--er)}.alp.wa{background:var(--wa)}
+.alp{position:absolute;top:-4px;left:-3px;color:#fff;border-radius:50%;width:14px;height:14px;font-size:9px;line-height:14px}.alp.er{background:var(--er)}.alp.wa{background:var(--wa)}
 .ban{font-size:12px;border-radius:8px;padding:4px 8px;margin-top:6px;border:1px solid var(--gr)}.ban.er{background:color-mix(in srgb,var(--er) 14%,var(--cf));border-color:color-mix(in srgb,var(--er) 40%,var(--gr))}.ban.wa,.ban.am{background:color-mix(in srgb,var(--wa) 14%,var(--cf));border-color:color-mix(in srgb,var(--wa) 40%,var(--gr))}
 .notes{margin-top:6px;max-height:260px;overflow:auto;font-size:12px;border:1px solid var(--gr);border-radius:8px;padding:6px 8px;background:var(--cf)}.rn{--mdc-typography-body1-font-size:12px}
 .upt{color:var(--bl)}small{color:var(--sb)}code{font-size:11px}
