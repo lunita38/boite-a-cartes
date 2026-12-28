@@ -1,5 +1,13 @@
 # Changelog
 
+## À venir
+
+Nouvelle carte `dockhand-hub-card` (tableau de bord Dockhand) :
+
+- Un onglet par environnement (Docker, RPI5…), les conteneurs en pastilles colorées (en marche, arrêté, créé, à voir, ↑ mise à jour) ; au toucher, le détail avec démarrer / arrêter / redémarrer / mettre à jour (confirmation en deux touches).
+- Encarts repliables : Ressources (CPU, mémoire, disque, images, volumes, conteneurs les plus gourmands), Mises à jour (chercher, tout mettre à jour), Planifications (prochaine exécution, dernier statut) et Stacks (les stacks vides sont masquées).
+- Les entités sont retrouvées par appareil Dockhand : rien à saisir. Réglable dans le formulaire.
+
 ## 1.4.4
 
 `trajet-train-card`, frise « Prévu et réel » : l'heure réelle d'une gare est maintenant celle où le téléphone quitte la gare (départ), et pour la gare d'arrivée celle où il y arrive. Avant, c'était le point le plus proche de la gare, ce qui donnait des retards faux quand le téléphone restait un moment à proximité (attente, correspondance). Les positions sont cherchées dans un rayon de 1,5 km autour de la gare ; sans position dans ce rayon, le point le plus proche (à moins de 3 km) sert de repli.
