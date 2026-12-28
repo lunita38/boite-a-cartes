@@ -661,6 +661,15 @@ class DockhandHubCard extends HTMLElement {
       // certaines sources (socket Docker local) renvoient 0 partout : on n'affiche alors pas la mémoire
       const idMem0 = mems.find((id) => h.states[id].attributes.unit_of_measurement !== '%');
       const idMem = idMem0 && parseFloat(h.states[idMem0].state) > 0 ? idMem0 : undefined;
+      const fd = (re, dom) => d.ents.find((id) => id.startsWith(`${dom}.`) && re.test(id) && h.states[id]);
+      const idAuto = fd(/(mise_a_jour_automatique|auto_update)$/, 'switch');
+      const idPol = fd(/(politique_de_redemarrage|restart_policy)$/, 'select');
+      const idLimMem = fd(/(limite_de_memoire|memory_limit)$/, 'number');
+      const idLimCpu = fd(/(limite_de_cpu|cpu_limit)$/, 'number');
+      const idLimProc = fd(/(limite_de_processus|pids_limit)$/, 'number');
+      const idNet = [fd(/reseau_entrant|network_(rx|in)/, 'sensor'), fd(/reseau_sortant|network_(tx|out)/, 'sensor'), fd(/disque_lecture|disk_read/, 'sensor'), fd(/disque_ecriture|disk_write/, 'sensor')];
+      const at = (idEtat && h.states[idEtat] && h.states[idEtat].attributes) || {};
+      const majAttr = idMaj && h.states[idMaj] ? h.states[idMaj].attributes.auto_update : undefined;
       const st = (i) => (i && h.states[i]) ? h.states[i].state : undefined;
       const etat = st(idEtat);
       const sante = st(idSante);
@@ -674,6 +683,11 @@ class DockhandHubCard extends HTMLElement {
         d, nom: dhCourt(d.nom.split(' – ').pop()), etat, sante, maj, cat, idMaj, idSw, idRe,
         cpu: st(idCpu), mem: st(idMem), memPct: st(idMemPct), idCpu, idMem, idMemPct, via: d.via, env: env.id, image: idEtat && h.states[idEtat] ? h.states[idEtat].attributes.image || '' : '', version: d.version, court: dhCourt(d.nom.split(' – ').pop()),
         majVersion: idMaj ? h.states[idMaj].attributes.latest_version : null,
+        idAuto, idPol, idLimMem, idLimCpu, idLimProc, idNet,
+        auto: idAuto ? st(idAuto) === 'on' : (majAttr === true ? true : majAttr === false ? false : undefined),
+        restarts: at.restart_count, sortie: at.exit_code,
+        reseaux: at.networks && typeof at.networks === 'object' ? at.networks : {},
+        tags: Array.isArray(at.tags) ? at.tags : [], tagCol: at.tag_colors || {},
       };
     }).sort((a, b) => a.nom.localeCompare(b.nom));
   }
@@ -694,13 +708,19 @@ class DockhandHubCard extends HTMLElement {
     else this._tab = (envs.find((e) => e.id === this._tab || e.nom === this._tab)).id;
     const env = envs.find((e) => e.id === this._tab);
     const tous = envs.map((e) => ({ e, cs: this._conteneurs(e) }));
-    const mien = tous.find((x) => x.e.id === env.id).cs;
+    const tousMien = tous.find((x) => x.e.id === env.id).cs;
+    const tagsDispo = [...new Set(tousMien.flatMap((k) => k.tags || []))].sort();
+    if (this._tagSel && !tagsDispo.includes(this._tagSel)) this._tagSel = null;
+    const mien = this._tagSel ? tousMien.filter((k) => (k.tags || []).includes(this._tagSel)) : tousMien;
     const total = tous.reduce((n, x) => n + x.cs.length, 0);
     const enMarche = tous.reduce((n, x) => n + x.cs.filter((k) => k.cat === 'ok' || k.cat === 'attention').length, 0);
     const pb = tous.reduce((n, x) => n + x.cs.filter((k) => k.cat === 'arrete' || k.cat === 'attention').length, 0);
     const nbMaj = tous.reduce((n, x) => n + x.cs.filter((k) => k.maj).length, 0);
     tous.forEach(({ cs }) => cs.forEach((k) => { if (k.maj && k.idMaj && this._nt[k.idMaj] === undefined) { this._nt[k.idMaj] = null; this._chargeNotes(k.idMaj, k.image); } }));
     const nbAl = tous.reduce((n, x) => n + x.cs.filter((k) => { const a = this._al[k.idMaj]; return k.maj && a && (a.sec || a.hot || a.brk || a.prqKo.length); }).length, 0);
+    const nbAuto = tous.reduce((n, x) => n + x.cs.filter((k) => k.auto === true).length, 0);
+    const nbAutoConnu = tous.reduce((n, x) => n + x.cs.filter((k) => k.auto !== undefined).length, 0);
+    const txtAuto = nbAutoConnu ? ` · auto ${nbAuto}/${nbAutoConnu}` : '';
     const sousTitre = pb ? `${pb} à surveiller · ${nbMaj} mise${nbMaj > 1 ? 's' : ''} à jour${nbAl ? ` · ⚠️ ${nbAl} alerte${nbAl > 1 ? 's' : ''}` : ''}` : `Tout va bien · ${nbMaj} mise${nbMaj > 1 ? 's' : ''} à jour${nbAl ? ` · ⚠️ ${nbAl} alerte${nbAl > 1 ? 's' : ''}` : ''}`;
 
     const onglets = tous.map(({ e, cs }) => {
@@ -721,10 +741,11 @@ class DockhandHubCard extends HTMLElement {
 
     this.shadowRoot.innerHTML = `${this._css(sombre)}
 <ha-card>
-  <div class="band"><b>🐳 ${dhEsc(c.title)}</b><small>${envs.length} environnement${envs.length > 1 ? 's' : ''} · ${enMarche}/${total} conteneurs · ${sousTitre}</small></div>
+  <div class="band"><b>🐳 ${dhEsc(c.title)}</b><small>${envs.length} environnement${envs.length > 1 ? 's' : ''} · ${enMarche}/${total} conteneurs · ${sousTitre}${txtAuto}</small></div>
   <div class="pad">
     <div class="tabs">${onglets}</div>
     <div class="sec"><div class="st">Conteneurs <span>touche = détail</span></div>
+      ${tagsDispo.length ? `<div class="tgf">${tagsDispo.map((t) => `<button class="tgl ${this._tagSel === t ? 'on' : ''}" data-act="tag" data-t="${dhEsc(t)}">${dhEsc(t)}</button>`).join('')}</div>` : ''}
       <div class="dots">${pastilles}</div>
       <div class="leg"><i class="ok"></i>marche <i class="arrete"></i>arrêté <i class="cree"></i>créé <i class="attention"></i>à voir <b class="up2">↑</b>MAJ</div>
       <div class="leg">🔄 latest · 📌 version fixée · 🧪 dev/edge · 🚧 préversion</div>
@@ -881,9 +902,10 @@ class DockhandHubCard extends HTMLElement {
     const mesures = (k.cpu !== undefined || k.mem !== undefined)
       ? `<div class="mes">${k.cpu !== undefined ? `CPU ${dhNb(k.cpu, 1)} %` : ''}${k.mem !== undefined ? ` · mémoire ${dhMo(k.mem)}${k.memPct ? ` (${dhNb(k.memPct, 1)} %)` : ''}` : ''}</div>` : '';
     return `<div class="det ${k.cat}"><div class="dh"><b>${dhEsc(k.nom)}</b><button class="x" data-act="sel" data-id="${k.d.id}">✕</button></div>
+      ${this._infos(k)}
       ${(() => { const t = dhTag(k.image); return t ? `<div class="mes">${t.ic} ${dhEsc(t.lib)} · <b>${dhEsc(t.tag)}</b></div>` : ''; })()}
       <div class="mes">${etatTxt}${sante}${k.version ? ` · ${dhEsc(k.version)}` : ''}${k.maj ? ` → <b>${dhEsc((this._nv[k.idMaj] || k.majVersion) || 'nouvelle version')}</b>` : ''}</div>${mesures}
-      ${k.maj ? this._bandeaux(k.idMaj) + this._notes(k.idMaj, 'det_' + k.d.id, k.image) : ''}${this._courbes(k)}${this._npmDe(k)}
+      ${k.maj ? this._bandeaux(k.idMaj) + this._notes(k.idMaj, 'det_' + k.d.id, k.image) : ''}${this._courbes(k)}${this._reseauDisque(k)}${this._reglages(k)}${this._npmDe(k)}
       <div class="row act">${actions.join('')}</div></div>`;
   }
 
@@ -912,9 +934,24 @@ class DockhandHubCard extends HTMLElement {
     return c ? c.pts : null;
   }
 
-  _courbe(eid, titre, unite, couleur, dec) {
+  // compteur cumulatif (réseau, disque) → débit en Ko/s sur chaque intervalle
+  _debit(pts) {
+    const out = [];
+    for (let i = 1; i < pts.length; i += 1) {
+      const dt = (pts[i][0] - pts[i - 1][0]) / 1000;
+      const dv = pts[i][1] - pts[i - 1][1];
+      if (dt > 0 && dv >= 0) out.push([pts[i - 1][0] + 1, (dv * 1024) / dt]);
+      else if (dv < 0) out.push([pts[i - 1][0] + 1, 0]);
+      if (dt > 0) out.push([pts[i][0], 0]); // sans nouveau point, le compteur est resté fixe : débit nul
+    }
+    if (pts.length) out.push([pts[pts.length - 1][0] + 1, 0]);
+    return out.length ? out : [[pts[0] ? pts[0][0] : Date.now(), 0]];
+  }
+
+  _courbe(eid, titre, unite, couleur, dec, rate) {
     if (!eid) return '';
-    const pts = this._histo(eid);
+    let pts = this._histo(eid);
+    if (rate && pts && pts.length) pts = this._debit(pts);
     const fin = Date.now();
     const debut = fin - 86400000;
     const W = 288; const H = 80; const N = 96; // un point tous les 15 min
@@ -964,6 +1001,53 @@ class DockhandHubCard extends HTMLElement {
         <i class="ptf" style="left:${cx.toFixed(1)}%;top:${cy.toFixed(1)}%;background:${couleur}"></i></div>
       <div class="cx"><span>-24 h</span><span>-18 h</span><span>-12 h</span><span>-6 h</span><span>maintenant</span></div>
       <div class="cs"><span>min <b>${dhNb(vmin, dec)}</b></span><span>moy. <b>${dhNb(moy, dec)}</b></span><span>max <b>${dhNb(vmax, dec)}</b> ${unite}</span></div></div>`;
+  }
+
+  _infos(k) {
+    const l = [];
+    const ips = Object.entries(k.reseaux || {}).map(([n, ip]) => `${dhEsc(n)} · <b>${dhEsc(ip)}</b>`).join(' ; ');
+    if (ips) l.push(`🌐 ${ips}`);
+    const r = parseInt(k.restarts, 10);
+    if (r > 0 || (k.etat !== 'running' && k.sortie !== undefined && k.sortie !== null)) {
+      l.push(`↻ ${r > 0 ? `${r} redémarrage${r > 1 ? 's' : ''}` : 'aucun redémarrage'}${k.sortie !== undefined && k.sortie !== null ? ` · code de sortie <b class="${Number(k.sortie) === 0 ? '' : 'rouge'}">${dhEsc(k.sortie)}</b>` : ''}`);
+    }
+    if (k.tags && k.tags.length) l.push(k.tags.map((t) => `<span class="tgl" style="background:${dhEsc((k.tagCol || {})[t] || 'var(--gr)')}">${dhEsc(t)}</span>`).join(' '));
+    const auto = k.idAuto
+      ? `⬆️ Mise à jour auto : <b>${k.auto ? 'oui' : 'non'}</b> <button class="btn" data-act="confirm" data-do="${k.auto ? 'off' : 'on'}" data-e="${k.idAuto}">${k.auto ? 'Désactiver' : 'Activer'}</button>`
+      : (k.auto !== undefined ? `⬆️ Mise à jour auto : <b>${k.auto ? 'oui' : 'non'}</b> <small>(lecture seule)</small>` : '');
+    if (auto) l.push(auto);
+    return l.map((x) => `<div class="mes">${x}</div>`).join('');
+  }
+
+  _reseauDisque(k) {
+    const [rx, tx, dr, dw] = k.idNet || [];
+    if (!rx && !tx && !dr && !dw) return '';
+    const cle = `net_${k.d.id}`;
+    const o = this._open[cle];
+    const corps = o ? this._courbe(rx, 'Réseau reçu', 'Ko/s', 'var(--cy)', 1, true) + this._courbe(tx, 'Réseau émis', 'Ko/s', 'var(--bl)', 1, true)
+      + this._courbe(dr, 'Disque lu', 'Ko/s', 'var(--wa)', 1, true) + this._courbe(dw, 'Disque écrit', 'Ko/s', 'var(--vi)', 1, true) : '';
+    return `<button class="fd" data-act="fold" data-k="${cle}">${o ? '▾' : '▸'} Réseau et disque (24 h)</button>${corps}`;
+  }
+
+  _reglages(k) {
+    if (!k.idPol && !k.idLimMem && !k.idLimCpu && !k.idLimProc) return '';
+    const h = this._hass;
+    const cle = `reg_${k.d.id}`;
+    const o = this._open[cle];
+    let corps = '';
+    if (o) {
+      const champ = (id, lib, unite, conv) => {
+        if (!id || !h.states[id]) return '';
+        const v = parseFloat(h.states[id].state);
+        const aff = isNaN(v) ? '' : (conv ? Math.round(conv(v) * 10) / 10 : v);
+        return `<label class="rg">${lib}<span><input type="number" step="any" data-num="${id}" data-conv="${unite === 'Mo' ? 'mo' : ''}" value="${aff}" ${/memoire|memory|cpu|processus|pids/.test(lib.toLowerCase()) ? '' : ''}> ${unite}</span></label>`;
+      };
+      const pol = k.idPol && h.states[k.idPol] ? `<label class="rg">Redémarrage<span><select data-sel="${k.idPol}">${(h.states[k.idPol].attributes.options || []).map((x) => `<option ${x === h.states[k.idPol].state ? 'selected' : ''}>${dhEsc(x)}</option>`).join('')}</select></span></label>` : '';
+      corps = `<div class="reg">${pol}${champ(k.idLimMem, 'Limite mémoire', 'Mo', (b) => b / 1048576)}${champ(k.idLimCpu, 'Limite CPU', 'cœurs')}${champ(k.idLimProc, 'Limite processus', '')}
+        <div class="vide">0 ou -1 = pas de limite. Les changements s'appliquent au conteneur.</div>
+        <button class="btn" data-act="confirm" data-do="reglages" data-k="${k.d.id}">Appliquer</button></div>`;
+    }
+    return `<button class="fd" data-act="fold" data-k="${cle}">${o ? '▾' : '▸'} Réglages du conteneur</button>${corps}`;
   }
 
   _courbes(k) {
@@ -1237,6 +1321,7 @@ class DockhandHubCard extends HTMLElement {
     else if (a === 'stk') { this._stackSel = this._stackSel === el.dataset.id ? null : el.dataset.id; this._render(); }
     else if (a === 'notes') { this._open[el.dataset.k] = !this._open[el.dataset.k]; this._render(); }
     else if (a === 'fold') { this._open[el.dataset.k] = !this._open[el.dataset.k]; this._render(); }
+    else if (a === 'tag') { this._tagSel = this._tagSel === el.dataset.t ? null : el.dataset.t; this._sel = null; this._render(); }
     else if (a === 'lienedit') { this._lienEdit = el.dataset.dom; this._render(); }
     else if (a === 'toutplanifs') { this._open.tout_planifs = !this._open.tout_planifs; this._render(); }
     else if (a === 'press') h.callService('button', 'press', { entity_id: e });
@@ -1250,6 +1335,16 @@ class DockhandHubCard extends HTMLElement {
         else if (d === 'install') h.callService('update', 'install', { entity_id: e });
         else if (d === 'on') h.callService('switch', 'turn_on', { entity_id: e });
         else if (d === 'off') h.callService('switch', 'turn_off', { entity_id: e });
+        else if (d === 'reglages') {
+          this.shadowRoot.querySelectorAll('select[data-sel]').forEach((x) => { if (x.value !== h.states[x.dataset.sel].state) h.callService('select', 'select_option', { entity_id: x.dataset.sel, option: x.value }); });
+          this.shadowRoot.querySelectorAll('input[data-num]').forEach((x) => {
+            const id = x.dataset.num;
+            let v = parseFloat(x.value);
+            if (isNaN(v)) return;
+            if (x.dataset.conv === 'mo') v *= 1048576;
+            if (Math.abs(v - parseFloat(h.states[id].state)) > 1e-6) h.callService('number', 'set_value', { entity_id: id, value: v });
+          });
+        }
         el.textContent = '✔ Envoyé';
         el.disabled = true;
       } else {
@@ -1312,6 +1407,10 @@ i.ok{background:var(--ok)}i.arrete{background:var(--er)}i.attention{background:v
 .yl{position:absolute;right:0;font-size:9px;line-height:1;color:var(--sb);background:color-mix(in srgb,var(--cf) 70%,var(--gr));padding:0 2px;border-radius:3px}
 .ptf{position:absolute;width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:50%;border:2px solid var(--cf);box-sizing:content-box;transform:scale(.9)}
 .sl{margin-top:3px;max-width:100%;font:inherit;font-size:12px;color:var(--tx);background:var(--cf);border:1px solid var(--gr);border-radius:8px;padding:3px 6px}.lk{font-size:11px;opacity:.7;margin-left:4px}
+.fd{display:block;width:100%;text-align:left;margin-top:10px;font-size:12px;font-weight:600;color:var(--sb)}
+.reg{margin-top:6px}.rg{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;padding:4px 0}.rg input,.rg select{width:110px;font:inherit;font-size:12px;color:var(--tx);background:var(--cf);border:1px solid var(--gr);border-radius:8px;padding:3px 6px}
+.tgl{display:inline-block;font-size:11px;padding:2px 8px;border-radius:10px;color:#fff;background:var(--gr);margin:0 4px 4px 0;border:0}.tgf{margin-top:8px}.tgf .tgl{background:var(--gr);color:var(--tx)}.tgf .tgl.on{background:var(--bl);color:#fff}
+.mes b.rouge{color:var(--er)}
 .cs{display:flex;justify-content:space-between;font-size:11px;color:var(--sb);margin-top:4px}.cs b{color:var(--tx);font-weight:600}
 .cx{display:flex;justify-content:space-between;font-size:10px;color:var(--sb)}
 .npm{margin-top:8px;border-top:1px solid var(--gr)}.npm a,.li a{color:var(--bl);text-decoration:none}
