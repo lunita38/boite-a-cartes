@@ -244,6 +244,7 @@ class DockhandHubCard extends HTMLElement {
     const nbMaj = tous.reduce((n, x) => n + x.cs.filter((k) => k.maj).length, 0);
     tous.forEach(({ cs }) => cs.forEach((k) => { if (k.maj && k.idMaj && this._nt[k.idMaj] === undefined) { this._nt[k.idMaj] = null; this._chargeNotes(k.idMaj, k.image); } }));
     const nbAl = tous.reduce((n, x) => n + x.cs.filter((k) => { const a = this._al[k.idMaj]; return k.maj && a && (a.sec || a.hot || a.brk || a.prqKo.length); }).length, 0);
+    const nbArret = tous.reduce((n, x) => n + x.cs.filter((k) => k.cat === 'arrete').length, 0);
     const nbAuto = tous.reduce((n, x) => n + x.cs.filter((k) => k.auto === true).length, 0);
     const nbAutoConnu = tous.reduce((n, x) => n + x.cs.filter((k) => k.auto !== undefined).length, 0);
     const txtAuto = nbAutoConnu ? ` · auto ${nbAuto}/${nbAutoConnu}` : '';
@@ -267,16 +268,17 @@ class DockhandHubCard extends HTMLElement {
 
     this.shadowRoot.innerHTML = `${this._css(sombre)}
 <ha-card>
-  <div class="band"><b>🐳 ${dhEsc(c.title)}</b><small>${envs.length} environnement${envs.length > 1 ? 's' : ''} · ${enMarche}/${total} conteneurs · ${sousTitre}${txtAuto}</small></div>
+  <div class="band"><span class="wm">🐳</span><b>🐳 ${dhEsc(c.title)}</b><small>${envs.length} environnement${envs.length > 1 ? 's' : ''} · ${total} conteneurs</small>
+    <div class="chb"><span class="cb ok">✅ ${enMarche} en marche</span>${nbArret ? `<span class="cb er">⛔ ${nbArret} arrêté${nbArret > 1 ? 's' : ''}</span>` : ''}${pb - nbArret > 0 ? `<span class="cb wa">⚠️ ${pb - nbArret} à voir</span>` : ''}<span class="cb bl">⬆️ ${nbMaj} mise${nbMaj > 1 ? 's' : ''} à jour</span>${nbAl ? `<span class="cb er">🚨 ${nbAl} alerte${nbAl > 1 ? 's' : ''}</span>` : ''}${nbAutoConnu ? `<span class="cb">🔄 auto ${nbAuto}/${nbAutoConnu}</span>` : ''}</div></div>
   <div class="pad">
     <div class="tabs">${onglets}</div>
-    <div class="sec"><div class="st">Conteneurs <span>touche = détail</span></div>
+    <div class="sec"><div class="st c-cont" data-ic="🐳"><span>🐳 Conteneurs</span><span>touche = détail</span></div><div class="body">
       ${tagsDispo.length ? `<div class="tgf">${tagsDispo.map((t) => `<button class="tgl ${this._tagSel === t ? 'on' : ''}" data-act="tag" data-t="${dhEsc(t)}">${dhEsc(t)}</button>`).join('')}</div>` : ''}
       <div class="dots">${pastilles}</div>
       <div class="leg"><i class="ok"></i>marche <i class="arrete"></i>arrêté <i class="cree"></i>créé <i class="attention"></i>à voir <b class="up2">↑</b>MAJ</div>
       <div class="leg">🔄 latest · 📌 version fixée · 🧪 dev/edge · 🚧 préversion</div>
       ${detail}
-    </div>
+    </div></div>
     ${blocs.join('')}
   </div>
 </ha-card>`;
@@ -293,7 +295,8 @@ class DockhandHubCard extends HTMLElement {
 
   _bloc(cle, titre, resume, contenu) {
     const o = this._open[cle];
-    return `<div class="sec"><button class="st fold" data-act="fold" data-k="${cle}"><span>${titre}</span><span>${resume ? `<em>${resume}</em>` : ''}${o ? '▾' : '▸'}</span></button>${o ? `<div class="body">${contenu}</div>` : ''}</div>`;
+    const ic = { ressources: '📊', majs: '⬆️', planifs: '🗓️', stacks: '📦', npm: '🌐' }[cle] || '📁';
+    return `<div class="sec"><button class="st fold c-${cle}" data-ic="${ic}" data-act="fold" data-k="${cle}"><span>${ic} ${titre}</span><span>${resume ? `<em>${resume}</em>` : ''}${o ? '▾' : '▸'}</span></button>${o ? `<div class="body">${contenu}</div>` : ''}</div>`;
   }
 
   _blocRessources(env, cs) {
@@ -308,7 +311,8 @@ class DockhandHubCard extends HTMLElement {
     const im = st(g(DH_RE.images));
     const vo = st(g(DH_RE.volumes));
     const pct = (a, b) => (a && b && parseFloat(b.state) > 0 ? Math.min(100, (parseFloat(a.state) / parseFloat(b.state)) * 100) : 0);
-    const tuile = (cls, val, lib) => `<div class="t ${cls}"><b>${val}</b><span>${lib}</span></div>`;
+    const ICT = { bl: '⚙️', vi: '🧠', am: '💾', ok: '🖼️', cy: '🗄️' };
+    const tuile = (cls, val, lib) => `<div class="t ${cls}"><span class="wm">${ICT[cls] || ''}</span><b>${val}</b><span>${lib}</span></div>`;
     const tuiles = [
       cpu ? tuile('bl', `${dhNb(cpu.state, 1)} %`, 'CPU') : '',
       mu && mt ? tuile('vi', `${dhMo(mu.state)}`, `mémoire / ${dhMo(mt.state)}`) : '',
@@ -318,7 +322,7 @@ class DockhandHubCard extends HTMLElement {
     ].join('');
     // top consommateurs (stats par conteneur)
     const top = cs.filter((k) => k.cpu !== undefined && !isNaN(parseFloat(k.cpu))).sort((a, b) => parseFloat(b.cpu) - parseFloat(a.cpu)).slice(0, 5);
-    const lignes = top.length ? `<div class="sub">Plus gourmands</div>` + top.map((k) => `<div class="li"><span>${dhEsc(k.nom)}</span><div class="bar"><u style="width:${Math.min(100, parseFloat(k.cpu) * 4)}%"></u></div><em>${dhNb(k.cpu, 1)} % · ${k.mem !== undefined ? dhMo(k.mem) : '—'}</em></div>`).join('') : '';
+    const lignes = top.length ? `<div class="sub">Plus gourmands</div>` + top.map((k) => `<div class="li"><span>${dhEsc(k.nom)}</span><div class="bar"><u class="${parseFloat(k.cpu) > 50 ? 'er' : parseFloat(k.cpu) > 20 ? 'wa' : ''}" style="width:${Math.min(100, parseFloat(k.cpu) * 4)}%"></u></div><em>${dhNb(k.cpu, 1)} % · ${k.mem !== undefined ? dhMo(k.mem) : '—'}</em></div>`).join('') : '';
     const barMem = mu && mt ? `<div class="bar big"><u style="width:${pct(mu, mt)}%"></u></div>` : '';
     return this._bloc('ressources', 'Ressources', '', `<div class="row">${tuiles}</div>${barMem}${lignes}`);
   }
@@ -334,7 +338,7 @@ class DockhandHubCard extends HTMLElement {
     const tout = tous.map(({ e }) => this._trouve(e, 'button', DH_RE.updateAll)).filter((id) => id && h.states[id] && h.states[id].state !== 'unavailable')
       .map((id) => `<button class="btn" data-act="confirm" data-do="press" data-e="${id}">⬆️ Tout mettre à jour</button>`).join('');
     const lignes = liste.length
-      ? liste.map(({ k }) => `<div class="li"><span>${dhEsc(k.nom)}</span><em>${dhEsc(k.version || '')} → ${dhEsc((this._nv[k.idMaj] || k.majVersion) || '?')}</em><button class="btn" data-act="confirm" data-do="install" data-e="${k.idMaj}">⬆️</button></div>${this._bandeaux(k.idMaj)}${this._notes(k.idMaj, 'maj_' + k.d.id, k.image)}`).join('')
+      ? liste.map(({ k }) => `<div class="li"><span>${dhEsc(k.nom)}</span><em class="vp">${dhEsc(k.version || '')} → ${dhEsc((this._nv[k.idMaj] || k.majVersion) || '?')}</em><button class="btn" data-act="confirm" data-do="install" data-e="${k.idMaj}">⬆️</button></div>${this._bandeaux(k.idMaj)}${this._notes(k.idMaj, 'maj_' + k.d.id, k.image)}`).join('')
       : '<div class="vide">Tout est à jour ✅</div>';
     return this._bloc('majs', 'Mises à jour', liste.length ? `${liste.length}` : '0', `${lignes}<div class="row act">${boutons}${tout}</div>`);
   }
@@ -428,9 +432,7 @@ class DockhandHubCard extends HTMLElement {
     const mesures = (k.cpu !== undefined || k.mem !== undefined)
       ? `<div class="mes">${k.cpu !== undefined ? `CPU ${dhNb(k.cpu, 1)} %` : ''}${k.mem !== undefined ? ` · mémoire ${dhMo(k.mem)}${k.memPct ? ` (${dhNb(k.memPct, 1)} %)` : ''}` : ''}</div>` : '';
     return `<div class="det ${k.cat}"><div class="dh"><b>${dhEsc(k.nom)}</b><button class="x" data-act="sel" data-id="${k.d.id}">✕</button></div>
-      ${this._infos(k)}
-      ${(() => { const t = dhTag(k.image); return t ? `<div class="mes">${t.ic} ${dhEsc(t.lib)} · <b>${dhEsc(t.tag)}</b></div>` : ''; })()}
-      <div class="mes">${etatTxt}${sante}${k.version ? ` · ${dhEsc(k.version)}` : ''}${k.maj ? ` → <b>${dhEsc((this._nv[k.idMaj] || k.majVersion) || 'nouvelle version')}</b>` : ''}</div>${mesures}
+      ${this._infos(k, etatTxt, sante)}
       ${k.maj ? this._bandeaux(k.idMaj) + this._notes(k.idMaj, 'det_' + k.d.id, k.image) : ''}${this._courbes(k)}${this._reseauDisque(k)}${this._reglages(k)}${this._npmDe(k)}
       <div class="row act">${actions.join('')}</div></div>`;
   }
@@ -529,20 +531,26 @@ class DockhandHubCard extends HTMLElement {
       <div class="cs"><span>min <b>${dhNb(vmin, dec)}</b></span><span>moy. <b>${dhNb(moy, dec)}</b></span><span>max <b>${dhNb(vmax, dec)}</b> ${unite}</span></div></div>`;
   }
 
-  _infos(k) {
+  _infos(k, etatTxt, sante) {
     const l = [];
+    const cc = { ok: 'ok', arrete: 'er', attention: 'wa', cree: '', indispo: '' }[k.cat];
+    l.push(`<span class="ch ${cc}">${k.cat === 'ok' ? '🟢' : k.cat === 'arrete' ? '🔴' : k.cat === 'attention' ? '🟠' : '⚪'} ${etatTxt}${sante}</span>`);
+    if (k.version || k.maj) l.push(`<span class="ch bl">🏷️ ${dhEsc(k.version || '?')}${k.maj ? ` → <b>${dhEsc((this._nv[k.idMaj] || k.majVersion) || 'nouvelle version')}</b>` : ''}</span>`);
+    if (k.cpu !== undefined || k.mem !== undefined) l.push(`<span class="ch vi">⚙️ ${k.cpu !== undefined ? `${dhNb(k.cpu, 1)} %` : ''}${k.mem !== undefined ? ` · 🧠 ${dhMo(k.mem)}` : ''}</span>`);
+    const tg = dhTag(k.image);
+    if (tg) l.push(`<span class="ch">${tg.ic} ${dhEsc(tg.lib)} · <b>${dhEsc(tg.tag)}</b></span>`);
     const ips = Object.entries(k.reseaux || {}).map(([n, ip]) => `${dhEsc(n)} · <b>${dhEsc(ip)}</b>`).join(' ; ');
-    if (ips) l.push(`🌐 ${ips}`);
+    if (ips) l.push(`<span class="ch cy">🌐 ${ips}</span>`);
     const r = parseInt(k.restarts, 10);
     if (r > 0 || (k.etat !== 'running' && k.sortie !== undefined && k.sortie !== null)) {
-      l.push(`↻ ${r > 0 ? `${r} redémarrage${r > 1 ? 's' : ''}` : 'aucun redémarrage'}${k.sortie !== undefined && k.sortie !== null ? ` · code de sortie <b class="${Number(k.sortie) === 0 ? '' : 'rouge'}">${dhEsc(k.sortie)}</b>` : ''}`);
+      l.push(`<span class="ch ${Number(k.sortie) > 0 ? 'er' : ''}">↻ ${r > 0 ? `${r} redémarrage${r > 1 ? 's' : ''}` : 'aucun redémarrage'}${k.sortie !== undefined && k.sortie !== null ? ` · code de sortie <b>${dhEsc(k.sortie)}</b>` : ''}</span>`);
     }
-    if (k.tags && k.tags.length) l.push(k.tags.map((t) => `<span class="tgl" style="background:${dhEsc((k.tagCol || {})[t] || 'var(--gr)')}">${dhEsc(t)}</span>`).join(' '));
+    if (k.tags && k.tags.length) l.push(k.tags.map((t) => `<span class="tgl" style="background:${dhEsc((k.tagCol || {})[t] || 'var(--gr)')}">🏷 ${dhEsc(t)}</span>`).join(' '));
     const auto = k.idAuto
-      ? `⬆️ Mise à jour auto : <b>${k.auto ? 'oui' : 'non'}</b> <button class="btn" data-act="confirm" data-do="${k.auto ? 'off' : 'on'}" data-e="${k.idAuto}">${k.auto ? 'Désactiver' : 'Activer'}</button>`
-      : (k.auto !== undefined ? `⬆️ Mise à jour auto : <b>${k.auto ? 'oui' : 'non'}</b> <small>(lecture seule)</small>` : '');
+      ? `<span class="ch ${k.auto ? 'ok' : ''}">🔄 Mise à jour auto : <b>${k.auto ? 'oui' : 'non'}</b></span> <button class="btn" data-act="confirm" data-do="${k.auto ? 'off' : 'on'}" data-e="${k.idAuto}">${k.auto ? 'Désactiver' : 'Activer'}</button>`
+      : (k.auto !== undefined ? `<span class="ch ${k.auto ? 'ok' : ''}">🔄 Mise à jour auto : <b>${k.auto ? 'oui' : 'non'}</b> <small>(lecture seule)</small></span>` : '');
     if (auto) l.push(auto);
-    return l.map((x) => `<div class="mes">${x}</div>`).join('');
+    return `<div class="chips">${l.join('')}</div>`;
   }
 
   _reseauDisque(k) {
@@ -808,7 +816,7 @@ class DockhandHubCard extends HTMLElement {
   _npmDe(k) {
     const hs = this._npmHotes().filter((x) => x.cible === k.court && x.env === k.env);
     if (!hs.length) return '';
-    return `<div class="npm">${hs.map((x) => `<div class="li"><i class="${this._hass.states[x.eid].state === 'on' ? 'ok' : 'arrete'}"></i><a href="https://${dhEsc(x.dom)}" target="_blank" rel="noopener">🌐 ${dhEsc(x.dom)}</a>${x.ap ? `<small> → ${dhEsc(x.ap.hote)}:${dhEsc(x.ap.port)}</small>` : ''}<button class="btn" data-act="confirm" data-do="${this._hass.states[x.eid].state === 'on' ? 'off' : 'on'}" data-e="${x.eid}">${this._hass.states[x.eid].state === 'on' ? 'Désactiver' : 'Activer'}</button></div>`).join('')}</div>`;
+    return `<div class="npm">${hs.map((x) => `<div class="li"><i class="${this._hass.states[x.eid].state === 'on' ? 'ok' : 'arrete'}"></i><a href="https://${dhEsc(x.dom)}" target="_blank" rel="noopener">🌐 ${dhEsc(x.dom)}</a>${x.ap ? `<small>→ ${dhEsc(x.ap.hote)}:${dhEsc(x.ap.port)}</small>` : ''}<button class="btn" data-act="confirm" data-do="${this._hass.states[x.eid].state === 'on' ? 'off' : 'on'}" data-e="${x.eid}">${this._hass.states[x.eid].state === 'on' ? 'Désactiver' : 'Activer'}</button></div>`).join('')}</div>`;
   }
 
   _selLien(x) {
@@ -889,42 +897,50 @@ class DockhandHubCard extends HTMLElement {
 ha-card{overflow:hidden;--ok:${sombre ? 'hsl(145 50% 55%)' : 'hsl(145 55% 38%)'};--wa:${sombre ? 'hsl(38 90% 60%)' : 'hsl(35 90% 45%)'};--er:${sombre ? 'hsl(5 75% 65%)' : 'hsl(5 70% 50%)'};--bl:${sombre ? 'hsl(210 80% 68%)' : 'hsl(210 70% 50%)'};--vi:${sombre ? 'hsl(265 70% 75%)' : 'hsl(265 50% 55%)'};--cy:${sombre ? 'hsl(188 70% 60%)' : 'hsl(188 70% 36%)'};--gr:var(--divider-color,#9993);--cf:var(--card-background-color,#fff);--tx:var(--primary-text-color);--sb:var(--secondary-text-color)}
 *{box-sizing:border-box}
 button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;padding:0}
-.band{background:#546e7a;color:#fff;padding:12px 14px}.band b{font-size:18px;display:block}.band small{display:block;color:#fff;opacity:.88;font-size:12px}
+.band{position:relative;overflow:hidden;background:linear-gradient(135deg,#607d8b,#455a64);color:#fff;padding:14px 14px 12px;font-family:Arial,Helvetica,sans-serif}.band b{font-size:20px;display:block;position:relative}.band small{display:block;color:#fff;opacity:.88;font-size:12px;position:relative}
+.wm{position:absolute;right:-6px;bottom:-12px;font-size:62px;line-height:1;opacity:.13;pointer-events:none}.band .wm{right:6px;bottom:-14px;font-size:80px}
+.chb{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;position:relative}.cb{font-size:12px;font-weight:700;padding:4px 10px;border-radius:14px;background:rgba(255,255,255,.2);color:#fff}
+.cb.ok{background:rgba(67,160,71,.85)}.cb.er{background:rgba(229,57,53,.9)}.cb.wa{background:rgba(255,160,0,.9)}.cb.bl{background:rgba(30,136,229,.9)}
 .pad{padding:10px}
 .tabs{display:flex;gap:6px;margin-bottom:10px}
-.tab{flex:1;position:relative;text-align:center;padding:7px 4px;border-radius:10px;border:1px solid var(--gr);font-weight:700;color:var(--tx)}
-.tab small{font-weight:400;color:var(--sb)}.tab.on{background:#546e7a;color:#fff;border-color:#546e7a}.tab.on small{color:#fffc}
+.tab{flex:1;position:relative;text-align:center;padding:9px 4px;border-radius:14px;border:1px solid var(--gr);font-weight:700;color:var(--tx)}
+.tab small{font-weight:400;color:var(--sb)}.tab.on{background:linear-gradient(135deg,#78909c,#455a64);color:#fff;border-color:transparent;box-shadow:0 2px 6px rgba(0,0,0,.28)}.tab.on small{color:#fffc}
 .pt{position:absolute;top:5px;right:6px;width:8px;height:8px;border-radius:50%;background:var(--wa)}
-.sec{border:1px solid var(--gr);border-radius:10px;padding:10px;margin-bottom:8px}
-.st{display:flex;justify-content:space-between;align-items:center;width:100%;font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;color:var(--sb);text-align:left}
+.sec{border:1px solid var(--gr);border-radius:14px;overflow:hidden;margin-bottom:10px;background:var(--cf);box-shadow:0 2px 6px rgba(0,0,0,.12)}
+.st{position:relative;overflow:hidden;display:flex;justify-content:space-between;align-items:center;width:100%;padding:11px 14px;font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;color:#fff;text-align:left;font-family:Arial,Helvetica,sans-serif}
+.st::after{content:attr(data-ic);position:absolute;right:34px;bottom:-14px;font-size:54px;line-height:1;opacity:.13}
+.c-cont{background:linear-gradient(135deg,#1e88e5,#0d47a1)}.c-ressources{background:linear-gradient(135deg,#039be5,#01579b)}.c-majs{background:linear-gradient(135deg,#ffa000,#e65100)}.c-planifs{background:linear-gradient(135deg,#7e57c2,#4527a0)}.c-stacks{background:linear-gradient(135deg,#00acc1,#006064)}.c-npm{background:linear-gradient(135deg,#43a047,#1b5e20)}
 .st span:last-child{font-weight:400;text-transform:none;letter-spacing:0;font-size:12px}.st em{font-style:normal;margin-right:8px}
-.body{margin-top:8px}
+.body{padding:10px 12px 12px}
 .dots{display:flex;flex-wrap:wrap;gap:12px 11px;margin:10px 0 12px}
-.dot{position:relative;width:38px;height:34px;border-radius:8px;font-size:11px;font-weight:700;color:#fff}
-.dot.ok{background:var(--ok)}.dot.arrete{background:var(--er)}.dot.attention{background:var(--wa)}
+.dot{position:relative;width:40px;height:36px;border-radius:12px;font-size:11px;font-weight:700;color:#fff;box-shadow:0 2px 5px rgba(0,0,0,.25);font-family:Arial,Helvetica,sans-serif}
+.dot.ok{background:linear-gradient(135deg,#43a047,#1b5e20)}.dot.arrete{background:linear-gradient(135deg,#e53935,#8e0000)}.dot.attention{background:linear-gradient(135deg,#ffa000,#e65100)}
 .dot.cree,.dot.indispo{background:repeating-linear-gradient(45deg,var(--gr) 0 4px,transparent 4px 8px);color:var(--tx);border:1px solid var(--gr)}
-.dot.sel{outline:2px solid var(--bl);outline-offset:1px}
+.dot.sel{outline:3px solid var(--bl);outline-offset:2px}
 .tg{position:absolute;bottom:-4px;right:-3px;width:14px;height:14px;border-radius:50%;background:var(--cf);border:1px solid var(--gr);font-size:8px;line-height:12px;text-align:center}
 .up{position:absolute;top:-4px;right:-3px;background:var(--bl);color:#fff;border-radius:50%;width:14px;height:14px;font-size:9px;line-height:14px}
 .leg{font-size:11px;color:var(--sb)}.leg i{display:inline-block;width:9px;height:9px;border-radius:3px;margin:0 3px 0 8px;vertical-align:middle}.leg i:first-child{margin-left:0}
 i.ok{background:var(--ok)}i.arrete{background:var(--er)}i.attention{background:var(--wa)}i.cree,i.indispo{background:repeating-linear-gradient(45deg,var(--gr) 0 3px,transparent 3px 6px);border:1px solid var(--gr)}
 .up2{color:var(--bl);margin:0 3px 0 8px}
-.det{margin-top:8px;border-radius:10px;padding:8px 10px;background:color-mix(in srgb,var(--ok) 12%,var(--cf));border:1px solid color-mix(in srgb,var(--ok) 35%,var(--gr))}
+.det{margin-top:8px;border-radius:14px;padding:10px 12px;background:color-mix(in srgb,var(--ok) 12%,var(--cf));border:1px solid color-mix(in srgb,var(--ok) 35%,var(--gr))}
 .det.arrete{background:color-mix(in srgb,var(--er) 12%,var(--cf));border-color:color-mix(in srgb,var(--er) 35%,var(--gr))}
 .det.attention{background:color-mix(in srgb,var(--wa) 14%,var(--cf));border-color:color-mix(in srgb,var(--wa) 35%,var(--gr))}
 .det.cree,.det.indispo{background:var(--cf);border-color:var(--gr)}
-.dh{display:flex;justify-content:space-between;font-size:15px}.x{color:var(--sb)}
+.dh{display:flex;justify-content:space-between;align-items:center;font-size:17px}.x{color:var(--sb);font-size:16px}
+.chips{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:8px 0 2px}
+.ch{display:inline-flex;align-items:center;gap:4px;font-size:12px;padding:3px 10px;border-radius:12px;color:var(--tx);background:color-mix(in srgb,var(--gr) 40%,var(--cf));border:1px solid color-mix(in srgb,var(--gr) 80%,transparent)}
+.ch.ok{background:color-mix(in srgb,var(--ok) 16%,var(--cf));border-color:color-mix(in srgb,var(--ok) 40%,var(--gr))}.ch.er{background:color-mix(in srgb,var(--er) 16%,var(--cf));border-color:color-mix(in srgb,var(--er) 40%,var(--gr))}.ch.wa{background:color-mix(in srgb,var(--wa) 18%,var(--cf));border-color:color-mix(in srgb,var(--wa) 40%,var(--gr))}.ch.bl{background:color-mix(in srgb,var(--bl) 15%,var(--cf));border-color:color-mix(in srgb,var(--bl) 40%,var(--gr))}.ch.vi{background:color-mix(in srgb,var(--vi) 15%,var(--cf));border-color:color-mix(in srgb,var(--vi) 40%,var(--gr))}.ch.cy{background:color-mix(in srgb,var(--cy) 15%,var(--cf));border-color:color-mix(in srgb,var(--cy) 40%,var(--gr))}
 .mes{font-size:12px;color:var(--sb);margin-top:2px}
 .row{display:flex;flex-wrap:wrap;gap:8px}.act{margin-top:8px}
 .btn{border:1px solid var(--gr);border-radius:8px;padding:4px 9px;font-size:12px;color:var(--bl);background:var(--cf)}
 .btn.warn{color:#fff;background:var(--er);border-color:var(--er)}
-.t{flex:1 1 calc(50% - 4px);border-radius:10px;padding:8px 10px;border:1px solid var(--gr)}
-.t b{font-size:20px;display:block;color:var(--tx)}.t span{font-size:12px;color:var(--sb)}
-.t.bl{background:color-mix(in srgb,var(--bl) 14%,var(--cf))}.t.vi{background:color-mix(in srgb,var(--vi) 14%,var(--cf))}.t.am{background:color-mix(in srgb,var(--wa) 14%,var(--cf))}.t.ok{background:color-mix(in srgb,var(--ok) 14%,var(--cf))}.t.cy{background:color-mix(in srgb,var(--cy) 14%,var(--cf))}
-.bar{flex:1;height:7px;border-radius:4px;background:var(--gr);overflow:hidden;min-width:40px}.bar u{display:block;height:100%;background:var(--bl)}.bar.big{margin:8px 0;height:8px}
+.t{position:relative;overflow:hidden;flex:1 1 calc(50% - 4px);border-radius:14px;padding:10px 12px;color:#fff;box-shadow:0 2px 6px rgba(0,0,0,.28);font-family:Arial,Helvetica,sans-serif}
+.t b{font-size:22px;display:block;color:#fff;position:relative}.t>span:not(.wm){font-size:12px;color:#fff;opacity:.9;position:relative}
+.t.bl{background:linear-gradient(135deg,#1e88e5,#0d47a1)}.t.vi{background:linear-gradient(135deg,#7e57c2,#4527a0)}.t.am{background:linear-gradient(135deg,#ffa000,#e65100)}.t.ok{background:linear-gradient(135deg,#43a047,#1b5e20)}.t.cy{background:linear-gradient(135deg,#00acc1,#006064)}
+.bar{flex:1;height:7px;border-radius:4px;background:var(--gr);overflow:hidden;min-width:40px}.bar u{display:block;height:100%;border-radius:4px;background:linear-gradient(90deg,var(--ok),var(--bl))}.bar u.wa{background:linear-gradient(90deg,var(--wa),#e65100)}.bar u.er{background:linear-gradient(90deg,var(--er),#8e0000)}.bar.big{margin:8px 0;height:8px}
 .sub{font-size:12px;color:var(--sb);margin:8px 0 2px}
-.li{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--gr);font-size:13px}.li:first-child{border-top:0}
-.li>span{flex:1;min-width:0;overflow-wrap:anywhere}.li em{font-style:normal;color:var(--sb);font-size:12px;text-align:right}.li i{width:9px;height:9px;border-radius:50%;flex:none}.li.off{opacity:.5}
+.li{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--gr);font-size:13px}.li:first-child{border-top:0}
+.li>span{flex:1;min-width:0;overflow-wrap:anywhere}.li em{font-style:normal;color:var(--sb);font-size:12px;text-align:right}.li i{width:11px;height:11px;border-radius:50%;flex:none}.li em.vp{font-weight:700;color:var(--bl);background:color-mix(in srgb,var(--bl) 13%,var(--cf));padding:2px 8px;border-radius:10px}.li.off{opacity:.5}
 .vide{font-size:12px;color:var(--sb);padding:4px 0}
 .crb{margin-top:10px;padding:8px 10px;border-radius:10px;background:color-mix(in srgb,var(--cf) 70%,var(--gr))}
 .ct{display:flex;justify-content:space-between;align-items:baseline;font-size:12px}.ct span{color:var(--sb)}.ct em{font-style:normal;font-size:16px;font-weight:600}.ct small{font-size:11px;font-weight:400;color:var(--sb)}
@@ -932,14 +948,15 @@ i.ok{background:var(--ok)}i.arrete{background:var(--er)}i.attention{background:v
 .gr{width:100%;height:84px;display:block}.gr .hz{stroke:var(--gr);stroke-width:1;stroke-dasharray:2 4;vector-effect:non-scaling-stroke}.gr .hz.v{opacity:.6}
 .yl{position:absolute;right:0;font-size:9px;line-height:1;color:var(--sb);background:color-mix(in srgb,var(--cf) 70%,var(--gr));padding:0 2px;border-radius:3px}
 .ptf{position:absolute;width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:50%;border:2px solid var(--cf);box-sizing:content-box;transform:scale(.9)}
-.sl{margin-top:3px;max-width:100%;font:inherit;font-size:12px;color:var(--tx);background:var(--cf);border:1px solid var(--gr);border-radius:8px;padding:3px 6px}.lk{font-size:11px;opacity:.7;margin-left:4px}
+.sl{margin-top:4px;width:100%;max-width:100%;font:inherit;font-size:12px;color:var(--tx);background:var(--cf);border:1px solid var(--gr);border-radius:8px;padding:3px 6px}.lk{font-size:11px;opacity:.7;margin-left:4px}
 .fd{display:block;width:100%;text-align:left;margin-top:10px;font-size:12px;font-weight:600;color:var(--sb)}
 .reg{margin-top:6px}.rg{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;padding:4px 0}.rg input,.rg select{width:110px;font:inherit;font-size:12px;color:var(--tx);background:var(--cf);border:1px solid var(--gr);border-radius:8px;padding:3px 6px}
 .tgl{display:inline-block;font-size:11px;padding:2px 8px;border-radius:10px;color:#fff;background:var(--gr);margin:0 4px 4px 0;border:0}.tgf{margin-top:8px}.tgf .tgl{background:var(--gr);color:var(--tx)}.tgf .tgl.on{background:var(--bl);color:#fff}
 .mes b.rouge{color:var(--er)}
 .cs{display:flex;justify-content:space-between;font-size:11px;color:var(--sb);margin-top:4px}.cs b{color:var(--tx);font-weight:600}
 .cx{display:flex;justify-content:space-between;font-size:10px;color:var(--sb)}
-.npm{margin-top:8px;border-top:1px solid var(--gr)}.npm a,.li a{color:var(--bl);text-decoration:none}
+.npm{margin-top:10px;border-top:1px solid var(--gr)}.npm a,.li a{color:var(--bl);text-decoration:none;font-weight:700}
+.npm .li{flex-wrap:wrap;row-gap:2px}.npm .li a{flex:1 1 0;min-width:0;overflow-wrap:anywhere}.npm .li small{order:3;flex-basis:100%;padding-left:19px}
 .stk{width:100%;text-align:left;color:var(--tx)}.stdet{margin:2px 0 6px}.sm{padding:3px 0;font-size:12px}
 .alp{position:absolute;top:-4px;left:-3px;color:#fff;border-radius:50%;width:14px;height:14px;font-size:9px;line-height:14px}.alp.er{background:var(--er)}.alp.wa{background:var(--wa)}
 .ban{font-size:12px;border-radius:8px;padding:4px 8px;margin-top:6px;border:1px solid var(--gr)}.ban.er{background:color-mix(in srgb,var(--er) 14%,var(--cf));border-color:color-mix(in srgb,var(--er) 40%,var(--gr))}.ban.wa,.ban.am{background:color-mix(in srgb,var(--wa) 14%,var(--cf));border-color:color-mix(in srgb,var(--wa) 40%,var(--gr))}
