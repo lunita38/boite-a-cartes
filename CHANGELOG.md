@@ -4,6 +4,13 @@
 
 `trajet-train-card` : affichage immédiat. La carte demande d'abord le train avec des lignes droites (réponse rapide), puis remplace par le tracé des vraies voies dès que Composteur les a chargées. Plus de blocage sur « Recherche du train… » pendant le téléchargement des voies.
 
+Corrections vues sur un vrai téléphone :
+
+- La carte occupe toute la largeur (elle laissait une bande vide à droite).
+- Seule la partie du billet est tracée (gare de montée → gare de descente) et le titre reprend le type de train du billet.
+- Étiquettes de gares réduites au départ, à l'arrivée et à la prochaine gare (elles se chevauchaient).
+- Message « Trajet terminé » après l'arrivée, et tolérance plus large au tracé quand une partie est en ligne droite (plus de faux « tu es à X km de la ligne »).
+
 ## 1.4.2
 
 `trajet-train-card` : avec `masquer_hors_jour`, la carte reste aussi affichée le jour d'arrivée d'un voyage de nuit (départ la veille), après l'arrivée du train, comme l'événement de l'agenda.

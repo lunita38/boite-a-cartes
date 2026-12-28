@@ -48,7 +48,7 @@ function ttProjeter(tr, p) {
     const t = l2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l2)) : 0;
     const q = { lon: a.lon + (b.lon - a.lon) * t, lat: a.lat + (b.lat - a.lat) * t };
     const off = ttKm(p, q);
-    if (off < best.off) best = { off, d: tr.c[i] + (tr.c[i + 1] - tr.c[i]) * t };
+    if (off < best.off) best = { off, seg: i, d: tr.c[i] + (tr.c[i + 1] - tr.c[i]) * t };
   }
   return best;
 }
@@ -87,7 +87,7 @@ function ttTempsPrevu(kn, d) {
 }
 
 /* Fond de carte : tuiles OSM posées en pixels, tracé et repères dans un SVG de même repère. */
-function ttCarte({ W, H, points, sombre, trace, partie, prevue, gares, moi, fantome, focus }) {
+function ttCarte({ W, H, points, sombre, trace, partie, prevue, gares, moi, fantome, focus, prochain }) {
   const px = (p, z) => {
     const n = 256 * 2 ** z;
     const s = Math.sin(ttRad(p.lat));
@@ -124,7 +124,7 @@ function ttCarte({ W, H, points, sombre, trace, partie, prevue, gares, moi, fant
     const [x, y] = P(g);
     const bout = i === 0 || i === gares.length - 1;
     svg += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${bout ? 5 : 3.5}" fill="#fff" stroke="#455a64" stroke-width="2"/>`;
-    if (bout || gares.length <= 8 || focus) {
+    if (bout || focus || i === prochain) {
       svg += `<text x="${(x + 8).toFixed(1)}" y="${(y + 3).toFixed(1)}" font-size="10" font-family="Arial,sans-serif" font-weight="700" fill="${sombre ? '#eceff1' : '#263238'}" stroke="${sombre ? '#1c2226' : '#fff'}" stroke-width="3" paint-order="stroke">${ttEsc(g.nom)}</text>`;
     }
   });
@@ -180,7 +180,7 @@ class TrajetTrainCard extends HTMLElement {
       const route = lignes.map((l) => l.match(/^(.+?)\s*->\s*(.+)$/)).find(Boolean);
       const sum = String(e.summary || '').split(/\s+-\s+/);
       const tm = (lignes.find((l) => /^[A-ZÀ-Ý'’ ]{3,}\s+\d{2,6}$/.test(l)) || '').match(/^(.+?)\s+(\d+)$/);
-      return { dep, arr, from: route ? route[1] : sum[0] || '', to: route ? route[2] : sum[1] || '', num: tm ? tm[2] : '' };
+      return { dep, arr, from: route ? route[1] : sum[0] || '', to: route ? route[2] : sum[1] || '', num: tm ? tm[2] : '', kind: tm ? tm[1] : '' };
     }).filter((b) => b && b.num).sort((a, b) => a.dep - b.dep);
     // Billets du jour (départ aujourd'hui à Paris, ou voyage en cours à cheval sur minuit).
     const jour = (d) => d.toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' });
@@ -224,6 +224,8 @@ class TrajetTrainCard extends HTMLElement {
     const card = this._root.querySelector('ha-card');
     const html = this._html();
     card.innerHTML = html;
+    const w = card.clientWidth;
+    if (w && Math.abs(w - (this._w || 0)) > 2) { this._w = w; this._rendre(); return; }
     const bt = card.querySelector('[data-focus]');
     if (bt) bt.addEventListener('click', () => { this._focus = !this._focus; this._rendre(); });
     const rf = card.querySelector('[data-rafraichir]');
@@ -254,22 +256,28 @@ class TrajetTrainCard extends HTMLElement {
     const e = TT_CACHE[`${b.num}|${jour}`];
     if (!e || !e.d) return msg(e && e.err ? `Suivi du train ${ttEsc(b.num)} impossible (Composteur 1.7.2 ou plus, clé SNCF).` : `Recherche du train ${ttEsc(b.num)}…`);
     const s = e.d;
-    const arrets = (s.arrets || []).filter((a) => a.lat != null && a.lon != null && !isNaN(+a.lat)).map((a) => ({
+    const tous = (s.arrets || []).filter((a) => a.lat != null && a.lon != null && !isNaN(+a.lat)).map((a) => ({
       nom: a.nom, lat: +a.lat, lon: +a.lon,
       pa: a.arrivee_prevue ? new Date(a.arrivee_prevue).getTime() : null,
       pd: a.depart_prevu ? new Date(a.depart_prevu).getTime() : null,
       ra: a.arrivee ? new Date(a.arrivee).getTime() : null,
     }));
-    const W = Math.max(280, Math.round(this.clientWidth || (this.parentElement && this.parentElement.clientWidth) || 366) - 26);
+    // Uniquement la partie du billet (gare de montée → gare de descente), si on les retrouve dans les arrêts.
+    const nz = (x) => String(x || '').trim().toLowerCase();
+    const trouve = (n) => (n ? tous.findIndex((a) => nz(a.nom).indexOf(nz(n)) >= 0 || nz(n).indexOf(nz(a.nom)) >= 0) : -1);
+    let i0 = trouve(b.from), i1 = trouve(b.to);
+    if (i0 < 0 || i1 <= i0) { i0 = 0; i1 = tous.length - 1; }
+    const arrets = tous.slice(i0, i1 + 1);
+    const W = Math.max(280, Math.round(this._w || 366) - 26);
     const H = +cfg.hauteur || 240;
     const sombre = !!(h.themes && h.themes.darkMode);
-    const titre = `${ttEsc(s.mode || 'TRAIN')} · N° ${ttEsc(b.num)}`;
+    const titre = `${ttEsc((b.kind || s.mode || 'TRAIN').replace(/\bINTERCITES\b/i, 'INTERCITÉS'))} · N° ${ttEsc(b.num)}`;
     if (arrets.length < 2) {
       const carte = ttCarte({ W, H, points: [moi], sombre, gares: [], moi, focus: true });
       return `${entete('position seule')}<div style="padding:8px 12px;font-size:12px;color:var(--secondary-text-color);font-family:Arial,sans-serif">Coordonnées des gares absentes : mets Composteur à jour (1.7.2).</div>${carte}`;
     }
     // Tracé : voies entre gares (`jambes` de Composteur) ou, à défaut, lignes droites entre les gares.
-    const jb = Array.isArray(s.jambes) && s.jambes.length === arrets.length - 1 ? s.jambes : null;
+    const jb = Array.isArray(s.jambes) && s.jambes.length === tous.length - 1 ? s.jambes.slice(i0, i1) : null;
     const trace = [{ lon: arrets[0].lon, lat: arrets[0].lat }];
     const idx = [0];
     for (let i = 1; i < arrets.length; i++) {
@@ -287,7 +295,10 @@ class TrajetTrainCard extends HTMLElement {
     });
     const now = Date.now();
     const pj = ttProjeter(tr0, moi);
-    const horsTrajet = pj.off > 8;
+    const kLeg = Math.max(0, idx.findIndex((v, k) => v > pj.seg) - 1);
+    const droiteLeg = !jb || (jb[kLeg] || []).length <= 2;
+    const tol = droiteLeg ? Math.max(8, 0.4 * ((sd[kLeg + 1] || 0) - (sd[kLeg] || 0))) : 8;
+    const horsTrajet = pj.off > tol;
     const d = pj.d;
     const tPrevu = kn.length > 1 ? ttTempsPrevu(kn, d) : now;
     const ecart = Math.round((tPrevu - now) / 6e4);
@@ -295,6 +306,7 @@ class TrajetTrainCard extends HTMLElement {
     const retard = s.retard_arrivee || 0;
     let etat, coul;
     if (s.annule) { etat = '❌ Train supprimé'; coul = '#d32f2f'; }
+    else if (now > fin + retard * 6e4 + 15 * 6e4) { etat = '✓ Trajet terminé'; coul = '#2e7d32'; }
     else if (horsTrajet) { etat = `📍 Tu es à ${Math.round(pj.off)} km de la ligne du train`; coul = '#78909c'; }
     else if (now < debut - 5 * 6e4) { etat = `Départ dans ${ttMin(debut - now)}`; coul = '#455a64'; }
     else if (d >= tr0.total - 0.5) { etat = '✓ Arrivé'; coul = '#2e7d32'; }
@@ -313,7 +325,7 @@ class TrajetTrainCard extends HTMLElement {
     const finEst = fin + retard * 6e4;
     const tuile = (a, b2, c2) => `<div style="flex:1;min-width:0;border-radius:10px;background:color-mix(in srgb,var(--primary-text-color) 7%,transparent);padding:8px 4px;text-align:center"><div style="font-size:10px;color:var(--secondary-text-color)">${a}</div><div style="font-size:15px;font-weight:800;margin:2px 0;overflow-wrap:anywhere">${b2}</div><div style="font-size:10px;color:var(--secondary-text-color)">${c2}</div></div>`;
     const tuiles = cfg.tuiles === false ? '' : `<div style="display:flex;gap:8px;padding:10px 12px 0">${tuile('Prochaine gare', ns ? ttEsc(ns.nom) : '—', ns && nsT ? `${ttHeure(nsT)} · ${nsT > now ? 'dans ' + ttMin(nsT - now) : 'maintenant'}` : '')}${tuile('Vitesse', vit == null ? '—' : vit + ' km/h', 'GPS ' + ageTxt)}${tuile('Reste', Math.round(reste) + ' km', now < finEst ? '≈ ' + ttMin(finEst - now) : '')}</div>`;
-    const carte = ttCarte({ W, H, points: [...trace, moi], sombre, trace: tr0, partie: horsTrajet ? null : ttPartie(tr0, d), gares: arrets, moi, fantome: fant, focus: this._focus });
+    const carte = ttCarte({ W, H, points: [...trace, moi], sombre, trace: tr0, partie: horsTrajet ? null : ttPartie(tr0, d), gares: arrets, moi, fantome: fant, focus: this._focus, prochain: suiv });
     const f = 'font-family:Arial,sans-serif;color:var(--primary-text-color)';
     return `${entete(now < debut ? 'à venir' : now > finEst + 15 * 6e4 ? 'terminé' : 'en cours', titre.toUpperCase())}<div style="${f}">
 <div style="display:flex;justify-content:space-between;gap:8px;padding:10px 12px 0"><div style="min-width:0"><b style="font-size:13px">${ttEsc(arrets[0].nom)}</b><div style="font-size:11px;color:var(--secondary-text-color)">${arrets[0].pd != null ? 'départ ' + ttHeure(arrets[0].pd) : ''}</div></div><div style="text-align:right;min-width:0"><b style="font-size:13px">${ttEsc(arrets[arrets.length - 1].nom)}</b><div style="font-size:11px;color:var(--secondary-text-color)">${arrets[arrets.length - 1].pa != null ? 'arrivée ' + ttHeure(arrets[arrets.length - 1].pa) + (retard >= 1 ? ` (+${retard} min)` : '') : ''}</div></div></div>
