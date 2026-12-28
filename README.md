@@ -10,8 +10,8 @@ Mes cartes Lovelace personnelles, regroupées dans un seul fichier pour HACS.
 ## Cartes
 `selecteur-etat-card`, `menu-tuiles-card`, `journal-changes-card`, `trace-automation-card`, `pastilles-alerte-card`, `cpap-synthese-card`, `transmission-gestion-card`, `audiobookshelf-card`, `seerr-card`, `trajet-train-card`.
 
-## Dernière version : 1.4.1
-`trajet-train-card` : option pour ne l'afficher que les jours avec un billet dans l'agenda. Voir le [CHANGELOG](CHANGELOG.md).
+## Dernière version : 1.4.2
+`trajet-train-card` : l'option `masquer_hors_jour` garde la carte affichée le jour d'arrivée d'un voyage de nuit. Voir le [CHANGELOG](CHANGELOG.md).
 
 ## Modifier une carte
 Éditer le fichier dans `src/`, lancer `scripts/build.sh`, changer la version dans `package.json` et ajouter la section au CHANGELOG. À la fusion sur `main`, le tag et la release sont créés automatiquement.

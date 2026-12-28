@@ -185,9 +185,9 @@ class TrajetTrainCard extends HTMLElement {
     // Billets du jour (départ aujourd'hui à Paris, ou voyage en cours à cheval sur minuit).
     const jour = (d) => d.toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' });
     const auj = jour(new Date(now));
-    const duJour = list.filter((b) => jour(b.dep) === auj || (b.dep.getTime() <= now && now <= b.arr.getTime() + 30 * 6e4));
+    const duJour = list.filter((b) => jour(b.dep) === auj || jour(b.arr) === auj || (b.dep.getTime() <= now && now <= b.arr.getTime() + 30 * 6e4));
     this._duJour = duJour.length > 0;
-    return duJour.find((b) => now <= b.arr.getTime() + 30 * 6e4) || null;
+    return duJour.find((b) => now <= b.arr.getTime() + 30 * 6e4) || duJour[duJour.length - 1] || null;
   }
   _charger() {
     const h = this._hass, cfg = this._config;
