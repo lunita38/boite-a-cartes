@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.5.0
+
+Nouvelle carte `dockhand-hub-card` (tableau de bord Dockhand) :
+
+- Un onglet par environnement (Docker, RPI5…), les conteneurs en pastilles colorées (en marche, arrêté, créé, à voir, ↑ mise à jour) ; au toucher, le détail avec démarrer / arrêter / redémarrer / mettre à jour (confirmation en deux touches).
+- Encarts repliables : Ressources (CPU, mémoire, disque, images, volumes, conteneurs les plus gourmands), Mises à jour (chercher, tout mettre à jour), Planifications (prochaine exécution, dernier statut) et Stacks (les stacks vides sont masquées).
+- Notes de version (changelog) d'une mise à jour disponible : bouton dans le détail du conteneur et dans l'encart Mises à jour (notes de l'entité de mise à jour ou, à défaut, « releases » GitHub du projet de l'image lues par MAJ Watch (installé requis), lien vers la page de la version, ligne « breaking change » mise en évidence).
+- Alertes de mise à jour, mêmes règles que MAJ Watch : correctif de sécurité, correctif critique ou urgent, rupture de compatibilité, prérequis (si MAJ Watch est chargé). Pastille « ! » sur le conteneur, bandeaux dans le détail et dans l'encart Mises à jour, compteur dans l'en-tête.
+- Conteneurs retrouvés par la clé de traduction de leurs entités (état, santé), plus par le nom : un conteneur dont les entités s'appellent `etat_…` n'est plus noté « indisponible ».
+- Notes de version : si la version installée est préliminaire (`-dev`, `-beta`, image `edge`…), les préversions GitHub sont prises en compte et seules les releases plus récentes sont listées ; sans release plus récente, un message l'explique au lieu d'afficher d'anciennes notes.
+- Nginx Proxy Manager : liste déroulante « Lier à un conteneur » sur chaque hôte sans conteneur reconnu (✏️ pour modifier un lien). Les choix sont enregistrés dans les données de l'utilisateur Home Assistant (suivent sur tous ses appareils), aucun code à écrire. L'option `npm_liens` reste possible.
+- Pastille-icône sur chaque conteneur selon le tag de son image : 🔄 latest, 📌 version fixée, 🧪 dev/edge/nightly, 🚧 beta/rc, 🏷️ autre. Rappelée dans le détail et la légende.
+- Pastilles plus grandes et plus espacées (badges sans chevauchement) ; mémoire masquée quand la source renvoie 0 partout.
+- Détail d'un conteneur : adresse IP et réseau, redémarrages et code de sortie, tags Dockhand (avec filtre par tag au-dessus des pastilles), mise à jour automatique (activable si Dockhand fournit l'interrupteur, sinon lecture seule) et compteur « auto n/total » dans l'en-tête, courbes de débit réseau et disque (repliables), réglages repliables (politique de redémarrage, limites mémoire/CPU/processus, avec confirmation). Chaque bloc n'apparaît que si Dockhand fournit la donnée.
+- Habillage dans la charte Paramètres : en-tête en dégradé avec pastilles de résumé colorées (en marche, arrêtés, mises à jour, alertes, auto), sections avec bandeau de couleur et emoji en filigrane, tuiles de ressources en dégradé, pastilles de conteneurs en dégradé, détail du conteneur en pastilles d'information, barres colorées selon la charge, lignes NPM réalignées.
+- Nginx Proxy Manager : tuile de certificat (jours restants, barre de validité sur 90 jours, expiration, renouvellement, domaines) en vert, orange ou rouge selon l'échéance.
+- Nginx Proxy Manager en cartes par hôte (2 par ligne) : tuiles de résumé (actifs, désactivés, à lier), interrupteur à confirmation, adresse:port, et correspondance avec le conteneur (pastille cliquable qui ouvre son détail, ✏️ pour la modifier, liste « Lier à un conteneur… » pour les hôtes non reconnus).
+- Détail d'un conteneur : courbes CPU et mémoire sur 24 h (historique de HA), état, version, ses adresses Nginx Proxy Manager (lien + activer/désactiver).
+- Stacks détaillées (touche pour déplier) : type, état, total CPU/mémoire, conteneurs de la stack avec leur version et leurs mesures, mises à jour en attente, démarrer / arrêter / redémarrer / redéployer.
+- Encart Nginx Proxy Manager (intégration npm_switches) : hôte:port de chaque adresse lus par l'API NPM en lecture seule (commandes REST `npm_token` et `npm_get`, facultatif) ; hôtes rattachés à leur conteneur par le nom du sous-domaine (correspondances manuelles avec l'option `npm_liens`), activer/désactiver, certificats.
+- Les entités sont retrouvées par appareil Dockhand : rien à saisir. Réglable dans le formulaire.
+
 ## 1.4.4
 
 `trajet-train-card`, frise « Prévu et réel » : l'heure réelle d'une gare est maintenant celle où le téléphone quitte la gare (départ), et pour la gare d'arrivée celle où il y arrive. Avant, c'était le point le plus proche de la gare, ce qui donnait des retards faux quand le téléphone restait un moment à proximité (attente, correspondance). Les positions sont cherchées dans un rayon de 1,5 km autour de la gare ; sans position dans ce rayon, le point le plus proche (à moins de 3 km) sert de repli.
