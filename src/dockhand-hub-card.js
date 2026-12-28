@@ -463,7 +463,7 @@ class DockhandHubCard extends HTMLElement {
         ${hz}${vl}<path d="${d}L${P[P.length - 1][0].toFixed(1)},${H}L${P[0][0].toFixed(1)},${H}Z" fill="url(#${g})"/>
         <path d="${d}" fill="none" stroke="${couleur}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>
         <span class="yl" style="top:0">${dhNb(top, dec)}</span><span class="yl" style="top:50%">${dhNb(top / 2, dec)}</span>
-        <i class="dot" style="left:${cx.toFixed(1)}%;top:${cy.toFixed(1)}%;background:${couleur}"></i></div>
+        <i class="ptf" style="left:${cx.toFixed(1)}%;top:${cy.toFixed(1)}%;background:${couleur}"></i></div>
       <div class="cx"><span>-24 h</span><span>-18 h</span><span>-12 h</span><span>-6 h</span><span>maintenant</span></div>
       <div class="cs"><span>min <b>${dhNb(vmin, dec)}</b></span><span>moy. <b>${dhNb(moy, dec)}</b></span><span>max <b>${dhNb(vmax, dec)}</b> ${unite}</span></div></div>`;
   }
@@ -757,8 +757,13 @@ i.ok{background:var(--ok)}i.arrete{background:var(--er)}i.attention{background:v
 .li{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--gr);font-size:13px}.li:first-child{border-top:0}
 .li>span{flex:1;min-width:0;overflow-wrap:anywhere}.li em{font-style:normal;color:var(--sb);font-size:12px;text-align:right}.li i{width:9px;height:9px;border-radius:50%;flex:none}.li.off{opacity:.5}
 .vide{font-size:12px;color:var(--sb);padding:4px 0}
-.crb{margin-top:8px}.ct{display:flex;justify-content:space-between;font-size:12px}.ct span{color:var(--sb)}
-.gr{width:100%;height:64px;display:block;margin-top:2px;border-radius:6px;background:color-mix(in srgb,var(--cf) 70%,var(--gr))}.gr .ax{stroke:var(--gr);stroke-width:1;vector-effect:non-scaling-stroke}.gr .cm{font-size:11px;fill:var(--sb)}
+.crb{margin-top:10px;padding:8px 10px;border-radius:10px;background:color-mix(in srgb,var(--cf) 70%,var(--gr))}
+.ct{display:flex;justify-content:space-between;align-items:baseline;font-size:12px}.ct span{color:var(--sb)}.ct em{font-style:normal;font-size:16px;font-weight:600}.ct small{font-size:11px;font-weight:400;color:var(--sb)}
+.pl{position:relative;margin-top:4px}.pl.vd{height:28px}
+.gr{width:100%;height:84px;display:block}.gr .hz{stroke:var(--gr);stroke-width:1;stroke-dasharray:2 4;vector-effect:non-scaling-stroke}.gr .hz.v{opacity:.6}
+.yl{position:absolute;right:0;font-size:9px;line-height:1;color:var(--sb);background:color-mix(in srgb,var(--cf) 70%,var(--gr));padding:0 2px;border-radius:3px}
+.ptf{position:absolute;width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:50%;border:2px solid var(--cf);box-sizing:content-box;transform:scale(.9)}
+.cs{display:flex;justify-content:space-between;font-size:11px;color:var(--sb);margin-top:4px}.cs b{color:var(--tx);font-weight:600}
 .cx{display:flex;justify-content:space-between;font-size:10px;color:var(--sb)}
 .npm{margin-top:8px;border-top:1px solid var(--gr)}.npm a,.li a{color:var(--bl);text-decoration:none}
 .stk{width:100%;text-align:left;color:var(--tx)}.stdet{margin:2px 0 6px}.sm{padding:3px 0;font-size:12px}
