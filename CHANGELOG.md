@@ -1,6 +1,6 @@
 # Changelog
 
-## Prochaine version (numéro à choisir)
+## 1.6.0
 
 Nouvelle carte `insuline-stock-card` : stock d'insuline d'un animal.
 
