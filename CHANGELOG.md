@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.1
+
+`cpap-synthese-card` :
+
+- Deux nouvelles tuiles : usage moyen par nuit sur 7 jours et sur 30 jours (nouveaux capteurs de l'intégration resmed_myair_sleep).
+- Nouvel encart repliable « Matériel à remplacer » : filtre, tuyau, bac d'humidificateur, coussin, armature et harnais, avec jours restants, date d'échéance et barre colorée (orange à 30 jours, rouge à 7 jours). Bouton « Remplacé » à confirmation en deux touches. Tant qu'une pièce n'a jamais été renseignée, elle affiche « à renseigner ». Les pièces sont retrouvées toutes seules ; option `plie_materiel` pour l'encart replié.
+
 ## 1.5.0
 
 Nouvelle carte `dockhand-hub-card` (tableau de bord Dockhand) :
