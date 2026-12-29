@@ -1,5 +1,5 @@
-/* boite-a-cartes 1.6.0 — fichier généré par scripts/build.sh, ne pas modifier à la main */
-window.BOITE_A_CARTES_VERSION = "1.6.0";
+/* boite-a-cartes 1.6.1 — fichier généré par scripts/build.sh, ne pas modifier à la main */
+window.BOITE_A_CARTES_VERSION = "1.6.1";
 
 /* ===== audiobookshelf-card.js ===== */
 (() => {
