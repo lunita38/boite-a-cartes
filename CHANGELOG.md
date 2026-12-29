@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.6.0
+
+Nouvelle carte `insuline-stock-card` : stock d'insuline d'un animal.
+
+- Barre du flacon entamé, jours restants (selon la présence : 2 injections si tu es à la maison, 1 sinon), flacons de réserve et jours au total, âge du flacon et date limite (28 jours).
+- Alerte de rachat quand le stock total passe sous 7 jours sans flacon de réserve, alerte de flacon à remplacer.
+- Les injections sont déduites par une automatisation : la carte sert à corriger (« Pas fait », dose différente), noter un flacon acheté et ouvrir un nouveau flacon (confirmation en deux touches).
+- Entités et scripts réglables dans le formulaire.
+
 ## 1.5.1
 
 `cpap-synthese-card` :
