@@ -1,5 +1,5 @@
-/* boite-a-cartes 1.5.0 — fichier généré par scripts/build.sh, ne pas modifier à la main */
-window.BOITE_A_CARTES_VERSION = "1.5.0";
+/* boite-a-cartes 1.5.1 — fichier généré par scripts/build.sh, ne pas modifier à la main */
+window.BOITE_A_CARTES_VERSION = "1.5.1";
 
 /* ===== audiobookshelf-card.js ===== */
 (() => {
@@ -199,11 +199,15 @@ window.customCards.push({ type: 'audiobookshelf-card', name: 'Audiobookshelf', d
 const CPAP_MAX = { usage: 70, leak: 20, onoff: 5, ahi: 5 };
 const CPAP_DEFAUTS = {
   title: 'AirSense 11', seuil_pause: 15, cible_h: 6, nb_nuits: 30, plie_historique: true,
-  plie_detail: true, plie_chambre: true, plie_fraicheur: true, graphique: true,
+  plie_detail: true, plie_chambre: true, plie_fraicheur: true, plie_materiel: true, graphique: true,
 };
 const CPAP_PRE = ['ahi', 'ahi_score', 'compliance_30_days', 'highest_temperature', 'humidity', 'last_upload', 'leak_score',
   'lowest_temperature', 'mask_leak', 'mask_on_off', 'mask_score', 'night', 'sleep_end', 'sleep_score', 'sleep_start',
   'temperature', 'usage', 'usage_score'];
+const CPAP_MOY = ['usage_7_day_average', 'usage_30_day_average'];
+const CPAP_PIECES = { filter: ['Filtre', '🌀'], tube: ['Tuyau', '〰️'], humidifier_tub: ['Bac d\'humidificateur', '💧'],
+  cushion: ['Coussin', '😷'], frame: ['Armature', '🧩'], headgear: ['Harnais', '🪢'] };
+const cpapPiece = (cle) => { const k = cle.replace(/^other_full_face_/, '').replace(/^(?:full_face|nasal|pillows)_/, ''); return CPAP_PIECES[k] || [k.replace(/_/g, ' '), '🔧']; };
 
 const cpapNum = (s) => { const n = parseFloat(s && s.state); return isNaN(n) ? null : n; };
 const cpapOk = (s) => s && s.state !== 'unavailable' && s.state !== 'unknown';
@@ -220,7 +224,7 @@ class CpapSyntheseCard extends HTMLElement {
   setConfig(config) {
     if (!config || !config.entity) throw new Error('Choisis le capteur AHI de la CPAP (entity).');
     this._c = Object.assign({}, CPAP_DEFAUTS, config);
-    this._open = this._open || { historique: !this._c.plie_historique, detail: !this._c.plie_detail, chambre: !this._c.plie_chambre, fraicheur: !this._c.plie_fraicheur };
+    this._open = this._open || { historique: !this._c.plie_historique, detail: !this._c.plie_detail, chambre: !this._c.plie_chambre, fraicheur: !this._c.plie_fraicheur, materiel: !this._c.plie_materiel };
     this._data = null; this._cle = null;
     if (!this.shadowRoot) this.attachShadow({ mode: 'open' });
     if (this._hass) this._maj();
@@ -229,13 +233,26 @@ class CpapSyntheseCard extends HTMLElement {
   set hass(h) {
     this._hass = h;
     if (!this._c) return;
-    const sig = this._ids().concat([this._c.apnee, this._c.hypopnee, this._c.verrou]).map((i) => (h.states[i] || {}).state).join('|');
+    const sig = this._ids().concat([this._c.apnee, this._c.hypopnee, this._c.verrou], this._materiel(h).map((m) => m.id)).map((i) => (h.states[i] || {}).state).join('|');
     if (sig !== this._sig) { this._sig = sig; this._maj(); }
   }
   _suffixe() { return this._c.entity.replace(/^sensor\.ahi/, ''); }
   _id(nom) { return `sensor.${nom}${this._suffixe()}`; }
   _ids() { return CPAP_PRE.map((n) => this._id(n)); }
   _s(nom) { return this._hass.states[this._id(nom)]; }
+  // pièces à remplacer : capteurs « …_replacement_days » + bouton « …_replaced » du même appareil
+  _materiel(h) {
+    const suf = this._suffixe(), r = [];
+    Object.keys(h.states).forEach((id) => {
+      const m = id.startsWith('sensor.') && id.endsWith(`_replacement_days${suf}`) && id.slice(7, -(`_replacement_days${suf}`.length)).match(/^(?:.*?_cpap_)?(.+)$/);
+      if (!m) return;
+      const cle = m[1], st = h.states[id], [nom, em] = cpapPiece(cle);
+      const bt = Object.keys(h.states).find((b) => b.startsWith('button.') && b.endsWith(`${cle}_replaced${suf}`));
+      r.push({ id, cle, nom, em, jours: cpapNum(st), ok: cpapOk(st), echeance: st.attributes.due_date, total: st.attributes.total_days, bouton: bt });
+    });
+    const rang = (m) => Object.keys(CPAP_PIECES).indexOf(m.cle.replace(/^other_full_face_/, ''));
+    return r.sort((x, y) => rang(x) - rang(y));
+  }
 
   async _charge() {
     const h = this._hass, c = this._c;
@@ -344,6 +361,8 @@ class CpapSyntheseCard extends HTMLElement {
       ${tuile('#1e88e5,#1565c0', 'IAH', cpapDec(val('ahi')), detailIah, '🫁', 'ahi')}
       ${tuile('#8e24aa,#6a1b9a', 'Fuites masque', cpapDec(val('mask_leak')), `L/min · score ${val('leak_score') ?? '–'}/${CPAP_MAX.leak}`, '💨', 'mask_leak')}
       ${tuile('#fb8c00,#ef6c00', 'Observance 30 j', val('compliance_30_days') == null ? '–' : `${Math.round(val('compliance_30_days'))} %`, on == null ? '' : `pose/retrait ×${Math.round(on)}`, '📅', 'compliance_30_days')}
+      ${tuile('#00897b,#00695c', 'Moyenne 7 j', cpapHM(val(CPAP_MOY[0])), 'par nuit', '📈', CPAP_MOY[0])}
+      ${tuile('#3949ab,#283593', 'Moyenne 30 j', cpapHM(val(CPAP_MOY[1])), 'par nuit', '📊', CPAP_MOY[1])}
     </div>`;
     // graphique
     let graph = '';
@@ -378,23 +397,42 @@ class CpapSyntheseCard extends HTMLElement {
     const fraich = `<div class="ligne"><span>Dernier envoi de la CPAP</span><span>${dUp ? dUp.toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '–'}</span></div>
       <div class="ligne"><span>Nuit affichée</span><span>${(S('night') || {}).state || '–'}</span></div>
       <button class="btn" data-act="maj">↻ Actualiser</button>`;
+    // matériel à remplacer
+    const mat = this._materiel(h);
+    const jtxt = (m) => (!m.ok || m.jours == null ? 'à renseigner' : m.jours <= 0 ? `à remplacer (${Math.abs(Math.round(m.jours))} j de retard)` : `dans ${Math.round(m.jours)} j`);
+    const urgent = mat.filter((m) => m.ok && m.jours != null && m.jours <= 7).length;
+    const matHtml = mat.map((m) => {
+      const pct = m.ok && m.jours != null && m.total ? Math.max(0, Math.min(100, m.jours / m.total * 100)) : 0;
+      const couleur = m.ok && m.jours != null && m.jours <= 7 ? 'var(--cp-r)' : m.ok && m.jours != null && m.jours <= 30 ? 'var(--cp-a)' : 'var(--cp-g)';
+      const conf = this._conf === m.bouton;
+      return `<div class="ligne"><span>${m.em} ${m.nom}</span><span>${jtxt(m)}${m.echeance ? ` · ${new Date(m.echeance).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' })}` : ''}</span></div>
+        <div class="bar${m.ok && m.jours != null ? '' : ' hach'}"><i style="width:${pct}%;background:${couleur}"></i></div>
+        ${m.bouton ? `<button class="btn mini" data-rempl="${m.bouton}">${conf ? '✔ Confirmer : remplacé aujourd\'hui' : 'Remplacé'}</button>` : ''}`;
+    }).join('');
+    const resMat = mat.length ? (urgent ? `⚠️ ${urgent} à remplacer` : mat.every((m) => !m.ok || m.jours == null) ? 'à renseigner' : 'à jour') : '–';
     const sr = this.shadowRoot;
     sr.innerHTML = `<style>${CPAP_CSS}</style><ha-card class="${ok ? '' : 'off'}">
       <div class="hd"><span>😴 ${c.title}</span><span>${score ?? '–'} / 100</span></div>
       ${frise}${tuiles}${graph}
       ${this._bloc('historique', '🗓️ Historique des nuits', `${d.nuits.length} nuits`, histo)}
       ${this._bloc('detail', '📊 Détail du score', somme, barres)}
+      ${mat.length ? this._bloc('materiel', '🧰 Matériel à remplacer', resMat, matHtml) : ''}
       ${this._bloc('chambre', '🛏️ Chambre', `${cpapDec(val('temperature'))} °C · ${cpapDec(val('humidity'), 0)} %`, chambre)}
       ${this._bloc('fraicheur', '🔄 Fraîcheur du capteur', dUp ? `Envoi ${cpapHeure(dUp)}` : '–', fraich)}
     </ha-card>`;
     sr.querySelectorAll('.nuit').forEach((el) => el.addEventListener('click', () => { this._nuit = this._nuit === el.dataset.nuit ? null : el.dataset.nuit; this._rendu(); }));
     sr.querySelectorAll('[data-fold]').forEach((el) => el.addEventListener('click', () => { const k = el.dataset.fold; this._open[k] = !this._open[k]; this._rendu(); }));
+    sr.querySelectorAll('[data-rempl]').forEach((el) => el.addEventListener('click', () => {
+      const id = el.dataset.rempl;
+      if (this._conf === id) { h.callService('button', 'press', { entity_id: id }); this._conf = null; this._cle = null; this._rendu(); return; }
+      this._conf = id; this._rendu(); setTimeout(() => { if (this._conf === id) { this._conf = null; this._rendu(); } }, 5000);
+    }));
     const b = sr.querySelector('[data-act=maj]');
     if (b) b.addEventListener('click', () => { h.callService('homeassistant', 'update_entity', { entity_id: this._id('usage') }); b.textContent = '↻ Demandé'; this._cle = null; setTimeout(() => this._maj(), 4000); });
   }
 }
 const CPAP_CSS = `
-:host{--cp-g:hsl(145,55%,38%);--cp-a:hsl(38,90%,48%);--cp-bl:hsl(210,70%,50%)}
+:host{--cp-g:hsl(145,55%,38%);--cp-a:hsl(38,90%,48%);--cp-bl:hsl(210,70%,50%);--cp-r:hsl(0,70%,50%)}
 ha-card{background:transparent;box-shadow:none;border:none;padding:0}
 .c{background:var(--secondary-background-color,#f4f6f8);border:1px solid var(--divider-color);border-radius:10px;padding:12px;margin-bottom:10px;color:var(--primary-text-color)}
 .hd{background:#546e7a;color:#fff;border-radius:14px;padding:12px;margin-bottom:10px;font-weight:700;display:flex;justify-content:space-between;gap:8px}
@@ -421,6 +459,7 @@ h2{margin:0 0 8px;font-size:13px;letter-spacing:.3px;text-transform:uppercase;co
 .bar{height:8px;border-radius:4px;background:var(--divider-color);overflow:hidden;margin:4px 0 6px}.bar i{display:block;height:100%;border-radius:4px}
 .tab{width:100%;border-collapse:collapse;font-size:12px}.tab th{text-align:left;color:var(--secondary-text-color);font-weight:700;padding:3px 2px}.tab td{padding:4px 2px;border-top:1px solid var(--divider-color)}
 .nuit{cursor:pointer}.det td{font-size:11px;color:var(--secondary-text-color);padding:2px 2px 6px}
+.btn.mini{margin-top:0;margin-bottom:8px;padding:5px;font-size:12px}
 .btn{margin-top:10px;width:100%;border:1px solid var(--divider-color);background:transparent;color:var(--primary-text-color);border-radius:10px;padding:8px;font-weight:700;cursor:pointer}
 `;
 customElements.define('cpap-synthese-card', CpapSyntheseCard);
@@ -432,7 +471,7 @@ class CpapSyntheseCardEditor extends HTMLElement {
     if (!this._hass || !this._c) return;
     if (!this._f) {
       this._f = document.createElement('ha-form');
-      const L = { entity: 'Capteur AHI de la CPAP (les autres sont retrouvés tout seuls)', verrou: "Verrouillage du téléphone (capteur « device_locked », facultatif mais conseillé : ignore l'écran externe qui s'allume en charge)", apnee: "Indice d'apnées (facultatif, ancienne intégration resmed_myair)", hypopnee: "Indice d'hypopnées (facultatif, ancienne intégration resmed_myair)", ecran: "Écran du téléphone (capteur « interactif », facultatif : place les pauses sur la frise)", title: 'Titre', seuil_pause: 'Pause = écran allumé au moins (minutes)', cible_h: 'Cible de durée par nuit (heures)', graphique: 'Afficher le graphique des nuits', nb_nuits: "Nombre de nuits d'historique", plie_historique: 'Historique des nuits replié', plie_detail: 'Détail du score replié', plie_chambre: 'Chambre repliée', plie_fraicheur: 'Fraîcheur du capteur repliée' };
+      const L = { entity: 'Capteur AHI de la CPAP (les autres sont retrouvés tout seuls)', verrou: "Verrouillage du téléphone (capteur « device_locked », facultatif mais conseillé : ignore l'écran externe qui s'allume en charge)", apnee: "Indice d'apnées (facultatif, ancienne intégration resmed_myair)", hypopnee: "Indice d'hypopnées (facultatif, ancienne intégration resmed_myair)", ecran: "Écran du téléphone (capteur « interactif », facultatif : place les pauses sur la frise)", title: 'Titre', seuil_pause: 'Pause = écran allumé au moins (minutes)', cible_h: 'Cible de durée par nuit (heures)', graphique: 'Afficher le graphique des nuits', nb_nuits: "Nombre de nuits d'historique", plie_historique: 'Historique des nuits replié', plie_detail: 'Détail du score replié', plie_chambre: 'Chambre repliée', plie_materiel: 'Matériel à remplacer replié', plie_fraicheur: 'Fraîcheur du capteur repliée' };
       this._f.computeLabel = (s) => L[s.name] || s.name;
       this._f.schema = [
         { name: 'entity', selector: { entity: { domain: 'sensor' } } },
@@ -450,6 +489,7 @@ class CpapSyntheseCardEditor extends HTMLElement {
         { name: 'plie_historique', selector: { boolean: {} } },
         { name: 'plie_detail', selector: { boolean: {} } },
         { name: 'plie_chambre', selector: { boolean: {} } },
+        { name: 'plie_materiel', selector: { boolean: {} } },
         { name: 'plie_fraicheur', selector: { boolean: {} } },
       ];
       this._f.addEventListener('value-changed', (e) => {
