@@ -1,5 +1,9 @@
 # Changelog
 
+## Prochaine version (numéro à choisir)
+
+Nouvelle carte `repli-card` : un encart repliable (bandeau charte Paramètres, titre, sous-titre, emoji) qui contient d'autres cartes. Les cartes contenues sont créées au premier dépliage, l'état ouvert ou fermé est gardé pendant la session. Réglable dans le formulaire (`open`, `color`, `cards`).
+
 ## 1.6.0
 
 Nouvelle carte `insuline-stock-card` : stock d'insuline d'un animal.
