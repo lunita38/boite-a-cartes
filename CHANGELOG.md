@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.2
+
+`insuline-stock-card` : la tuile « Matin » indique « déduit à 9 h » (la dose du matin est maintenant déduite à 9 h, celle du soir à 21 h).
+
 ## 1.6.1
 
 Nouvelle carte `repli-card` : un encart repliable (bandeau charte Paramètres, titre, sous-titre, emoji) qui contient d'autres cartes. Les cartes contenues sont créées au premier dépliage, l'état ouvert ou fermé est gardé pendant la session. Réglable dans le formulaire (`open`, `color`, `cards`).

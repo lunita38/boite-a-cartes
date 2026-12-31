@@ -1,5 +1,5 @@
-/* boite-a-cartes 1.6.1 — fichier généré par scripts/build.sh, ne pas modifier à la main */
-window.BOITE_A_CARTES_VERSION = "1.6.1";
+/* boite-a-cartes 1.6.2 — fichier généré par scripts/build.sh, ne pas modifier à la main */
+window.BOITE_A_CARTES_VERSION = "1.6.2";
 
 /* ===== audiobookshelf-card.js ===== */
 (() => {
@@ -1668,7 +1668,7 @@ ha-card{overflow:hidden;border-radius:14px;--ok:${sombre ? 'hsl(145 50% 55%)' : 
 <ha-card>
 <div class="h" data-a="toggle"><span class="w">💉</span><span>${c.icon}</span><b>${c.title}</b><span class="p${racheter ? ' al' : ''}">${d.stock === null ? '—' : fmt(d.stock) + ' UI'}</span><ha-icon class="ch" icon="mdi:chevron-down"></ha-icon></div>
 <div class="c">
- <div class="t"><div><span>☀️ Matin</span><b>${fmt(d.m)} UI</b><span>déduit à 21 h</span></div><div style="${d.deux ? '' : 'opacity:.45'}"><span>🌙 Soir</span><b>${fmt(d.s)} UI</b><span>${d.deux ? 'déduit à 21 h' : 'pas aujourd’hui (' + (d.st || '?') + ')'}</span></div></div>
+ <div class="t"><div><span>☀️ Matin</span><b>${fmt(d.m)} UI</b><span>déduit à 9 h</span></div><div style="${d.deux ? '' : 'opacity:.45'}"><span>🌙 Soir</span><b>${fmt(d.s)} UI</b><span>${d.deux ? 'déduit à 21 h' : 'pas aujourd’hui (' + (d.st || '?') + ')'}</span></div></div>
  <div class="bar"><i></i></div>
  <div class="l"><span><b>${fmt(d.stock)} UI</b> dans le flacon</span><span>≈ <b>${d.jours === null ? '—' : d.jours + ' j'}</b></span></div>
  <div class="sm">🧴 Réserve : ${d.reserve} flacon${d.reserve > 1 ? 's' : ''}${d.joursTotal !== null ? ' · ≈ ' + d.joursTotal + ' j au total' : ''}</div>
