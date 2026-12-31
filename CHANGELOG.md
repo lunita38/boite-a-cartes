@@ -1,6 +1,6 @@
 # Changelog
 
-## Prochaine version (numéro à choisir)
+## 1.6.2
 
 `insuline-stock-card` : la tuile « Matin » indique « déduit à 9 h » (la dose du matin est maintenant déduite à 9 h, celle du soir à 21 h).
 
