@@ -1,6 +1,6 @@
 # Changelog
 
-## Prochaine version (numéro à choisir)
+## 1.6.3
 
 `insuline-stock-card` : une seule injection seulement si l'état de la maison est « En vacances » (option `etats_une_injection`, remplace `etats_deux_injections`) ; « Absent » (garde de nuit) compte 2 injections. La tuile « Soir » indique « déduit à 22 h ».
 
