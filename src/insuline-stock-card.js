@@ -1,6 +1,6 @@
 /*
  * insuline-stock-card — stock d'insuline d'un animal (flacon entamé + réserve), injections déduites toutes seules.
- * Les injections sont déduites par une automatisation (ici : 21 h) ; la carte affiche le stock, les jours restants,
+ * Les injections sont déduites par une automatisation (ici : 22 h) ; la carte affiche le stock, les jours restants,
  * l'âge du flacon, et permet de corriger (« pas fait » / dose différente), d'ouvrir un flacon, de noter un achat.
  * Entités par défaut : celles de Peter ; tout est réglable dans le formulaire.
  */
@@ -13,7 +13,7 @@ const IS_DEF = {
   dose_matin: 'input_number.insuline_peter_matin',
   dose_soir: 'input_number.insuline_peter',
   etat_maison: 'input_select.etat_maison',
-  etats_deux_injections: 'Présent, Mode invité, Calcul en cours',
+  etats_une_injection: 'En vacances',
   script_corriger: 'script.insuline_peter_corriger',
   script_nouveau: 'script.insuline_peter_nouveau_flacon',
   script_achete: 'script.insuline_peter_flacon_achete',
@@ -22,7 +22,7 @@ const IS_DEF = {
 const IS_LABELS = {
   title: 'Titre', icon: 'Icône (emoji)', stock: 'Stock du flacon entamé (UI)', reserve: 'Flacons de réserve', ouverture: "Date d'ouverture du flacon",
   dose_jour: 'Dose déduite aujourd’hui', dose_matin: 'Dose du matin', dose_soir: 'Dose du soir', etat_maison: 'Présence (liste)',
-  etats_deux_injections: 'États = 2 injections (séparés par des virgules)', script_corriger: 'Script « corriger »', script_nouveau: 'Script « nouveau flacon »',
+  etats_une_injection: 'États = 1 seule injection (séparés par des virgules)', script_corriger: 'Script « corriger »', script_nouveau: 'Script « nouveau flacon »',
   script_achete: 'Script « flacon acheté »', flacon_ui: 'UI par flacon', duree_flacon: 'Durée max. du flacon ouvert (jours)', jours_alerte: 'Alerte rachat sous (jours)', replie: 'Carte repliée au départ',
 };
 
@@ -41,7 +41,7 @@ class InsulineStockCard extends HTMLElement {
   _data() {
     const c = this._c, h = this._hass;
     const st = (h && h.states[c.etat_maison]) ? h.states[c.etat_maison].state : '';
-    const deux = c.etats_deux_injections.split(',').map(x => x.trim()).includes(st);
+    const deux = !c.etats_une_injection.split(',').map(x => x.trim()).includes(st);
     const m = this._n(c.dose_matin) || 0, s = this._n(c.dose_soir) || 0;
     const parJour = deux ? m + s : m;
     const stock = this._n(c.stock), reserve = this._n(c.reserve) || 0;
@@ -95,7 +95,7 @@ ha-card{overflow:hidden;border-radius:14px;--ok:${sombre ? 'hsl(145 50% 55%)' : 
 <ha-card>
 <div class="h" data-a="toggle"><span class="w">💉</span><span>${c.icon}</span><b>${c.title}</b><span class="p${racheter ? ' al' : ''}">${d.stock === null ? '—' : fmt(d.stock) + ' UI'}</span><ha-icon class="ch" icon="mdi:chevron-down"></ha-icon></div>
 <div class="c">
- <div class="t"><div><span>☀️ Matin</span><b>${fmt(d.m)} UI</b><span>déduit à 9 h</span></div><div style="${d.deux ? '' : 'opacity:.45'}"><span>🌙 Soir</span><b>${fmt(d.s)} UI</b><span>${d.deux ? 'déduit à 21 h' : 'pas aujourd’hui (' + (d.st || '?') + ')'}</span></div></div>
+ <div class="t"><div><span>☀️ Matin</span><b>${fmt(d.m)} UI</b><span>déduit à 9 h</span></div><div style="${d.deux ? '' : 'opacity:.45'}"><span>🌙 Soir</span><b>${fmt(d.s)} UI</b><span>${d.deux ? 'déduit à 22 h' : '1 seule injection (' + (d.st || '?') + ')'}</span></div></div>
  <div class="bar"><i></i></div>
  <div class="l"><span><b>${fmt(d.stock)} UI</b> dans le flacon</span><span>≈ <b>${d.jours === null ? '—' : d.jours + ' j'}</b></span></div>
  <div class="sm">🧴 Réserve : ${d.reserve} flacon${d.reserve > 1 ? 's' : ''}${d.joursTotal !== null ? ' · ≈ ' + d.joursTotal + ' j au total' : ''}</div>
@@ -143,7 +143,7 @@ class InsulineStockCardEditor extends HTMLElement {
       { type: 'grid', name: '', schema: [{ name: 'title', selector: { text: {} } }, { name: 'icon', selector: { text: {} } }] },
       { name: 'stock', selector: E('input_number') }, { name: 'reserve', selector: E('input_number') }, { name: 'ouverture', selector: E('input_datetime') },
       { name: 'dose_jour', selector: E('input_number') }, { name: 'dose_matin', selector: E('input_number') }, { name: 'dose_soir', selector: E('input_number') },
-      { name: 'etat_maison', selector: E('input_select') }, { name: 'etats_deux_injections', selector: { text: {} } },
+      { name: 'etat_maison', selector: E('input_select') }, { name: 'etats_une_injection', selector: { text: {} } },
       { name: 'script_corriger', selector: E('script') }, { name: 'script_nouveau', selector: E('script') }, { name: 'script_achete', selector: E('script') },
       { type: 'grid', name: '', schema: [{ name: 'flacon_ui', selector: { number: { min: 1, max: 5000, mode: 'box' } } }, { name: 'duree_flacon', selector: { number: { min: 1, max: 100, mode: 'box' } } }, { name: 'jours_alerte', selector: { number: { min: 1, max: 60, mode: 'box' } } }] },
       { name: 'replie', selector: { boolean: {} } },
