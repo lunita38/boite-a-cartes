@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.4
+
+`repli-card` : l'éditeur des cartes contenues utilise l'éditeur natif de HA (choix d'une carte dans la liste, formulaire de chaque carte, YAML au besoin) au lieu d'un champ YAML. Repli sur l'ancien champ si l'éditeur natif n'est pas disponible.
+
 ## 1.6.3
 
 `insuline-stock-card` : une seule injection seulement si l'état de la maison est « En vacances » (option `etats_une_injection`, remplace `etats_deux_injections`) ; « Absent » (garde de nuit) compte 2 injections. La tuile « Soir » indique « déduit à 22 h ».

@@ -3,7 +3,7 @@
  * Les cartes contenues sont créées au premier dépliage ; l'état ouvert/fermé est gardé pendant la session.
  * Exemple : { type: 'custom:repli-card', title: 'Dextro', icon: '🩸', open: true, cards: [ { type: 'entities', ... } ] }
  */
-const RC_LABELS = { title: 'Titre', subtitle: 'Sous-titre', icon: 'Icône (emoji)', open: 'Ouvert au départ', color: 'Couleur du bandeau', cards: 'Cartes contenues (YAML)' };
+const RC_LABELS = { title: 'Titre', subtitle: 'Sous-titre', icon: 'Icône (emoji)', open: 'Ouvert au départ', color: 'Couleur du bandeau', cards: 'Cartes contenues' };
 
 class RepliCard extends HTMLElement {
   setConfig(c) {
@@ -56,23 +56,62 @@ ha-card{overflow:hidden;border-radius:14px}
 }
 
 class RepliCardEditor extends HTMLElement {
-  setConfig(c) { this._c = Object.assign({ color: '#546e7a' }, c || {}); this._build(); }
-  set hass(h) { this._hass = h; if (this._f) this._f.hass = h; }
+  setConfig(c) {
+    this._c = Object.assign({ color: '#546e7a', cards: [] }, c || {});
+    this._build();
+    if (this._stack && this._stack.setConfig) { try { this._stack.setConfig({ type: 'vertical-stack', cards: this._c.cards || [] }); } catch (e) {} }
+  }
+  set hass(h) { this._hass = h; if (this._f) this._f.hass = h; if (this._stack) this._stack.hass = h; }
+  set lovelace(l) { this._lovelace = l; if (this._stack) this._stack.lovelace = l; }
+  _emit() { this.dispatchEvent(new CustomEvent('config-changed', { detail: { config: this._c }, bubbles: true, composed: true })); }
   _build() {
     if (!this._f) {
       this._f = document.createElement('ha-form');
       this._f.computeLabel = s => RC_LABELS[s.name] || s.name;
-      this._f.addEventListener('value-changed', e => { e.stopPropagation(); this._c = e.detail.value; this.dispatchEvent(new CustomEvent('config-changed', { detail: { config: this._c }, bubbles: true, composed: true })); });
+      this._f.addEventListener('value-changed', e => { e.stopPropagation(); this._c = Object.assign({}, e.detail.value, { cards: this._c.cards || [] }); this._emit(); });
       this.appendChild(this._f);
+      const t = document.createElement('div');
+      t.style.cssText = 'margin:14px 0 6px;font-weight:600';
+      t.textContent = RC_LABELS.cards;
+      this.appendChild(t);
+      this._holder = document.createElement('div');
+      this.appendChild(this._holder);
+      this._mountStack();
     }
     this._f.hass = this._hass;
     this._f.schema = [
       { type: 'grid', name: '', schema: [{ name: 'title', selector: { text: {} } }, { name: 'icon', selector: { text: {} } }] },
       { name: 'subtitle', selector: { text: {} } },
       { type: 'grid', name: '', schema: [{ name: 'open', selector: { boolean: {} } }, { name: 'color', selector: { text: {} } }] },
-      { name: 'cards', selector: { object: {} } },
     ];
     this._f.data = this._c;
+  }
+  // Réutilise l'éditeur natif de la pile verticale (sélecteur de cartes + formulaire de chaque carte + YAML)
+  async _mountStack() {
+    try {
+      const helpers = await window.loadCardHelpers();
+      await helpers.createCardElement({ type: 'vertical-stack', cards: [] });
+      await customElements.whenDefined('hui-vertical-stack-card');
+      const cls = customElements.get('hui-vertical-stack-card');
+      const ed = await cls.getConfigElement();
+      ed.hass = this._hass; if (this._lovelace) ed.lovelace = this._lovelace;
+      ed.setConfig({ type: 'vertical-stack', cards: this._c.cards || [] });
+      ed.addEventListener('config-changed', e => {
+        e.stopPropagation();
+        const cfg = e.detail && e.detail.config;
+        if (cfg && Array.isArray(cfg.cards)) { this._c = Object.assign({}, this._c, { cards: cfg.cards }); this._emit(); }
+      });
+      this._stack = ed;
+      this._holder.appendChild(ed);
+    } catch (err) {
+      const o = document.createElement('ha-form');
+      o.hass = this._hass;
+      o.schema = [{ name: 'cards', selector: { object: {} } }];
+      o.computeLabel = s => RC_LABELS[s.name] || s.name;
+      o.data = { cards: this._c.cards || [] };
+      o.addEventListener('value-changed', e => { e.stopPropagation(); this._c = Object.assign({}, this._c, { cards: e.detail.value.cards || [] }); this._emit(); });
+      this._holder.appendChild(o);
+    }
   }
 }
 
