@@ -1,6 +1,6 @@
 # Changelog
 
-## Prochaine version (numéro à choisir)
+## 1.6.4
 
 `repli-card` : l'éditeur des cartes contenues utilise l'éditeur natif de HA (choix d'une carte dans la liste, formulaire de chaque carte, YAML au besoin) au lieu d'un champ YAML. Repli sur l'ancien champ si l'éditeur natif n'est pas disponible.
 
